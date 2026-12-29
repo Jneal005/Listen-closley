@@ -1,6 +1,7 @@
 // Playlists: the wall of them, one playlist's page, and the menu on every song.
 import { $, el, art, playArt, icon, button, backButton, songRow, moreButton, toast, undoable, failed } from "./ui.js";
 import * as store from "./store.js";
+import { rate } from "./ratings.js";
 import { suggestBox } from "./suggest.js";
 import { search } from "./api.js";
 import { isLink, songFromLink } from "./links.js";
@@ -118,6 +119,8 @@ export function songMenu(songs, { openSong, remove } = {}) {
     item("next", "Play next", done(() => queueSong(song, true))),
     item("list", "Play last", done(() => queueSong(song, false))),
     item("plus", "Add to a playlist", () => addToPlaylist(songs)),
+    item("thumbup", store.rating(song) > 0 ? "Take back thumbs up" : "More like this", done(() => rate(song, 1))),
+    item("thumbdown", store.rating(song) < 0 ? "Take back thumbs down" : "Less like this", done(() => rate(song, -1))),
     openSong && item("note", "See song page", done(() => openSong(song))),
     remove && item("trash", "Remove from this playlist", done(remove)));
 }

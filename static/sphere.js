@@ -1,9 +1,9 @@
-// The listen button: a lit, slowly turning ball with sound going round it.
+// The listen button: a turning glass ball with sound revolving round every side of it.
 // Everything is a point in 3D, tilted towards the viewer and projected onto a flat
-// canvas. What is behind the ball is drawn first, then the ball, then what is in front.
-// Playing songs show as bars standing in a ring; humming shows as flowing tune lines.
-const TILT = 0.36, EYE = 7, SIN = Math.sin(TILT), COS = Math.cos(TILT);
-const BARS = 64, STEPS = 180, TURN = Math.PI * 2;
+// canvas. What is behind the ball is drawn first and shows through the glass.
+// Playing songs show as a ring of bars and tight ripples; humming shows as long flowing lines.
+const TILT = 0.3, EYE = 7, SIN = Math.sin(TILT), COS = Math.cos(TILT);
+const BARS = 60, STEPS = 200, TURN = Math.PI * 2;
 
 // Dots spread evenly over the ball, so you can see it turn.
 const DOTS = Array.from({ length: 260 }, (_, i) => {
@@ -15,6 +15,13 @@ function project([x, y, z]) {
   const depth = z * COS + y * SIN, near = EYE / (EYE - depth);
   return { x: x * near, y: (z * SIN - y * COS) * near, depth, near };
 }
+
+// Each ring lies in its own plane: leaning by `lean`, facing `face`, and swinging round at `speed`.
+const orbit = (lean, face, speed) => (time) => {
+  const cl = Math.cos(lean), sl = Math.sin(lean), turn = face + time * speed, ct = Math.cos(turn), st = Math.sin(turn);
+  return ([x, y, z]) => { const y1 = y * cl - z * sl, z1 = y * sl + z * cl; return [x * ct + z1 * st, y1, z1 * ct - x * st]; };
+};
+const ORBITS = [orbit(0.12, 0, 0.2), orbit(1.12, 0.6, 0.26), orbit(-1.12, 1.7, 0.23), orbit(1.5, 2.6, -0.2)];
 
 const eased = new Array(17).fill(0);
 let swell = 0;
@@ -51,26 +58,29 @@ export function drawSphere(canvas, { mode, state, levels, time, ease }) {
   const strokes = [];
   const line = (from, to, width, strength, cap = "round") => {
     const a = project(from), b = project(to), depth = (a.depth + b.depth) / 2;
-    strokes.push({ a, b, depth, cap, width: width * a.near, alpha: strength * (0.62 + 0.27 * depth) });
+    // Waves thin out where they pass in front of the words.
+    const words = depth > 0 ? Math.min(1, Math.max(0.1, (((a.x + b.x) / 1.7) ** 2 + ((a.y + b.y) / 0.9) ** 2) ** 1.5)) : 1;
+    strokes.push({ a, b, depth, cap, width: width * a.near, alpha: strength * words * (0.6 + 0.28 * depth) });
   };
-  const ring = (radius, width, strength, height) => {
+  const ring = (place, radius, width, strength, height) => {
     let before = null;
     for (let i = 0; i <= STEPS; i++) {
-      const a = (i / STEPS) * TURN, p = [Math.sin(a) * radius, height(a), Math.cos(a) * radius];
+      const a = (i / STEPS) * TURN, p = place([Math.sin(a) * radius, height(a), Math.cos(a) * radius]);
       if (before) line(before, p, width, strength, "butt"); // round ends would overlap into beads
       before = p;
     }
   };
-  if (mode === "listen") {
-    for (let i = 0; i < BARS; i++) {
-      const a = (i / BARS) * TURN + time * 0.12, tall = 0.02 + 0.24 * loud(a), x = Math.sin(a) * 1.3, z = Math.cos(a) * 1.3;
-      line([x, -tall, z], [x, tall, z], 0.04, 1);
-    }
-    ring(1.52, 0.012, 0.55, (a) => 0.09 * loud(a) * Math.sin(a * 14 - time * 2));
-  } else {
-    [[1.26, 0.045, 1], [1.4, 0.022, 0.7], [1.53, 0.012, 0.5]].forEach(([radius, width, strength], k) =>
-      ring(radius, width, strength, (a) => 0.3 * loud(a) * Math.sin(a * 5 - time * 1.6 - k * 0.7)));
-  }
+  ORBITS.forEach((make, k) => {
+    const place = make(time), shift = k * 1.9;
+    if (mode === "hum") {
+      ring(place, 1.2 + k * 0.09, [0.042, 0.03, 0.02, 0.014][k], 1 - k * 0.12, (a) => 0.24 * loud(a + shift) * Math.sin(a * 5 - time * 1.6 - k));
+    } else if (k === 0) {
+      for (let i = 0; i < BARS; i++) {
+        const a = (i / BARS) * TURN, tall = 0.02 + 0.2 * loud(a), x = Math.sin(a) * 1.22, z = Math.cos(a) * 1.22;
+        line(place([x, -tall, z]), place([x, tall, z]), 0.034, 1);
+      }
+    } else ring(place, 1.2 + k * 0.09, 0.034 - k * 0.007, 1 - k * 0.1, (a) => (0.05 + 0.2 * loud(a + shift)) * Math.sin(a * 11 - time * 2.4));
+  });
   strokes.sort((p, q) => p.depth - q.depth);
   const paint = (list) => {
     g.strokeStyle = color("--ink");
@@ -87,35 +97,45 @@ export function drawSphere(canvas, { mode, state, levels, time, ease }) {
   g.save();
   g.translate(0, 1.13); g.scale(1, 0.13);
   const shadow = g.createRadialGradient(0, 0, 0, 0, 0, 0.95);
-  shadow.addColorStop(0, "rgba(0,0,0,.3)"); shadow.addColorStop(1, "rgba(0,0,0,0)");
+  shadow.addColorStop(0, "rgba(0,0,0,.16)"); shadow.addColorStop(1, "rgba(0,0,0,0)");
   g.fillStyle = shadow; g.beginPath(); g.arc(0, 0, 0.95, 0, TURN); g.fill();
   g.restore();
 
   paint(strokes.filter((s) => s.depth < 0));
 
-  // The ball: its color, then light from the upper left and shade at the lower right.
+  // Clear glass: a light tint, color gathering at the rim, a glow low down and a glint up high.
   g.save();
-  g.beginPath(); g.arc(0, 0, R, 0, TURN);
-  g.fillStyle = color("--accent"); g.fill();
-  g.clip();
-  const wash = (x, y, r0, r1, stops) => {
+  g.beginPath(); g.arc(0, 0, R, 0, TURN); g.clip();
+  const wash = (x, y, r0, r1, stops, alpha = 1) => {
     const fill = g.createRadialGradient(x * R, y * R, r0 * R, x * R, y * R, r1 * R);
     for (const [at, c] of stops) fill.addColorStop(at, c);
-    g.fillStyle = fill; g.fillRect(-R, -R, 2 * R, 2 * R);
+    g.globalAlpha = alpha; g.fillStyle = fill; g.fillRect(-R, -R, 2 * R, 2 * R);
+    g.globalAlpha = 1;
   };
-  wash(-0.36, -0.42, 0, 1.75, [[0, "rgba(255,255,255,.42)"], [0.32, "rgba(255,255,255,.08)"], [0.5, "rgba(60,8,30,0)"], [0.8, "rgba(60,8,30,.32)"], [1, "rgba(40,4,24,.62)"]]);
-  g.fillStyle = color("--on");
+  const accent = color("--accent"), none = "rgba(255,255,255,0)";
+  g.globalAlpha = 0.16; g.fillStyle = accent; g.fillRect(-R, -R, 2 * R, 2 * R);
+  g.save(); // the rim: the same color, stronger towards the edge
+  for (const [r, alpha] of [[0.97, 0.3], [0.9, 0.2], [0.8, 0.14], [0.68, 0.1]]) {
+    g.globalAlpha = alpha;
+    const rim = g.createRadialGradient(0, 0, r * R * 0.8, 0, 0, R);
+    rim.addColorStop(0, `${accent}00`); rim.addColorStop(1, accent);
+    g.fillStyle = rim; g.fillRect(-R, -R, 2 * R, 2 * R);
+  }
+  g.restore();
   const spin = time * 0.22, c = Math.cos(spin), s = Math.sin(spin);
-  for (const [x, y, z] of DOTS) {
-    const p = project([x * c + z * s, y, z * c - x * s]);
-    if (p.depth < 0) continue;
-    g.globalAlpha = 0.34 * (1 - p.depth) ** 0.8; // faint in the middle, where the words are
-    g.beginPath(); g.arc((p.x / p.near) * R, (p.y / p.near) * R, 0.013 * (0.5 + p.depth), 0, TURN); g.fill();
+  g.fillStyle = accent;
+  for (const [x, y, z] of DOTS) { // on both sides of the glass
+    const p = project([x * c + z * s, y, z * c - x * s]), near = p.depth > 0;
+    g.globalAlpha = (near ? 0.75 : 0.35) * (1 - Math.abs(p.depth)) ** 0.7;
+    g.beginPath(); g.arc((p.x / p.near) * R, (p.y / p.near) * R, 0.014 * (1 + 0.35 * p.depth), 0, TURN); g.fill();
   }
   g.globalAlpha = 1;
-  wash(0.3, 0.36, 0.98, 1.5, [[0, "rgba(255,255,255,0)"], [1, "rgba(255,255,255,.3)"]]);
-  wash(-0.42, -0.56, 0, 0.3, [[0, "rgba(255,255,255,.75)"], [1, "rgba(255,255,255,0)"]]);
+  wash(0.34, 0.5, 0, 0.75, [[0, "rgba(255,255,255,.3)"], [1, none]]);
+  wash(-0.42, -0.56, 0, 0.34, [[0, "rgba(255,255,255,.85)"], [0.35, "rgba(255,255,255,.3)"], [1, none]]);
   g.restore();
+  g.strokeStyle = accent; g.lineWidth = 0.018; g.globalAlpha = 0.9;
+  g.beginPath(); g.arc(0, 0, R - 0.009, 0, TURN); g.stroke();
+  g.globalAlpha = 1;
 
   paint(strokes.filter((s) => s.depth >= 0));
 }

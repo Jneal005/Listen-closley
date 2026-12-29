@@ -3,6 +3,7 @@
 import { el, art, playArt, arrive, toast, icon, button, backButton, failed } from "./ui.js";
 import * as store from "./store.js";
 import { mixList, mixSongs } from "./api.js";
+import { wanted } from "./ratings.js";
 import { playSongs, playButtons } from "./player.js";
 import { trackList, covers, length, count } from "./playlists.js";
 
@@ -19,11 +20,12 @@ export function dailyShuffle(list, name) {
 const unique = (songs) => [...new Map(songs.map((s) => [store.songKey(s), s])).values()];
 
 // Songs come from what Discover already fetched, so this asks nothing more of anyone.
-export function personalMixes({ library, artists, charts, searched }) {
+export function personalMixes({ library, artists, charts, searched, loved = [] }) {
   const mixes = [], add = (key, name, note, songs, least) => { const list = unique(songs).slice(0, 40).map(store.keep); if (list.length >= least) mixes.push({ key, name, note, songs: list }); };
   const have = new Set(library.map((e) => store.songKey(e.song))), fresh = (songs) => songs.filter((s) => !have.has(store.songKey(s)));
   const theirs = artists.flatMap((a) => dailyShuffle(a.page?.songs ?? [], a.name).slice(0, 8)), others = charts.flatMap(([, songs]) => fresh(songs).slice(0, 15));
   if (artists.length) add("yours", "Your mix", "A bit of everything you like", dailyShuffle([...theirs, ...others, ...dailyShuffle(library.map((e) => e.song), "yours").slice(0, 8)], "yours"), 8);
+  add("loved", "More like this", "Based on your thumbs up", dailyShuffle(fresh(loved), "loved"), 6);
   for (const a of artists) {
     const songs = a.page?.songs ?? [], near = (charts.find(([style]) => style === a.style) ?? charts[0])?.[1] ?? [];
     if (songs.length) add(`artist ${a.name}`, `${a.page.name} mix`, "Their songs, and others in the same style", dailyShuffle([...songs.slice(0, 16), ...dailyShuffle(near, a.name).slice(0, 14)], a.name), 8);
@@ -71,7 +73,7 @@ export function setShelves(openMix, country) {
   mixList().catch(() => ({ groups: [] })) // the rest of Discover works without them
     .then(({ groups }) => box.replaceChildren(...groups.map((g) => el("section", { className: "shelf mixes" }, el("h2", {}, g.name),
     el("ul", {}, g.mixes.map((m) => card(m, tile(m.key), async () => {
-      try { const { songs } = await mixSongs(m.key, country); songs.length ? playSongs(songs) : toast("This playlist is empty today."); } catch (e) { toast(e.message); }
+      try { const songs = (await mixSongs(m.key, country)).songs.filter(wanted()); songs.length ? playSongs(songs) : toast("This playlist is empty today."); } catch (e) { toast(e.message); }
     }, () => openMix(m))))))));
   return box;
 }
@@ -85,7 +87,7 @@ export async function showMix(root, key, own, country, { back, openSong, openPla
     try {
       const { groups } = await mixList();
       mix = groups.flatMap((g) => g.mixes).find((m) => m.key === key);
-      if (mix) mix = { ...mix, songs: (await mixSongs(key, country)).songs };
+      if (mix) mix = { ...mix, songs: (await mixSongs(key, country)).songs.filter(wanted()) };
     } catch (e) { if (root.turn === turn) root.replaceChildren(backButton(back), failed(e, () => showMix(root, key, own, country, { back, openSong, openPlaylist }))); return; }
   }
   if (root.turn !== turn) return;

@@ -43,6 +43,18 @@ export function changePlaylist(id, edit) {
   return savePlaylists(list);
 }
 
+// ---- thumbs up (1) and down (-1), used only for suggestions ----
+export const ratings = () => { const list = read("ratings", []); return Array.isArray(list) ? list : []; };
+export const rating = (song) => ratings().find((r) => songKey(r.song) === songKey(song))?.value ?? 0;
+/** Pressing the same thumb again takes it back. Returns the rating it now has. */
+export function rate(song, value) {
+  const next = rating(song) === value ? 0 : value, { title, artist, artist_id, genre } = song, others = ratings().filter((r) => songKey(r.song) !== songKey(song));
+  write("ratings", [...(next ? [{ at: Date.now(), value: next, song: { title, artist, artist_id, genre } }] : []), ...others].slice(0, 1000));
+  dispatchEvent(new Event("ratingchange"));
+  return next;
+}
+export const forgetRatings = () => { write("ratings", []); dispatchEvent(new Event("ratingchange")); };
+
 // ---- recent searches, used only for suggestions ----
 export const searches = () => { const list = read("searches", []); return Array.isArray(list) ? list : []; };
 export const addSearch = (q) => write("searches", [q, ...searches().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 20));

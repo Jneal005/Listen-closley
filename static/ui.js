@@ -14,6 +14,7 @@ export function el(tag, props = {}, ...kids) {
 }
 export const button = (text, click, className = "solid") => el("button", { type: "button", className, on: { click } }, text);
 
+const THUMB = "M7 10.500 11 3.500a2.300 2.300 0 0 1 2.300 2.300V9.500h5a2 2 0 0 1 2 2.400l-1.300 6.500a2 2 0 0 1-2 1.600H7ZM3.500 10.500H7V20H3.500Z";
 const PATHS = {
   listen: "M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4",
   discover: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M15.500 8.500l-2 5-5 2 2-5Z",
@@ -28,6 +29,7 @@ const PATHS = {
   moon: "M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500Z",
   back: "M15 5l-7 7 7 7",
   plus: "M12 5v14M5 12h14", check: "M5 12.500l4.500 4.500L19 7.500", close: "M6 6l12 12M18 6L6 18", more: "M5 12h.01M12 12h.01M19 12h.01",
+  thumbup: THUMB, thumbdown: THUMB,
   up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6", list: "M4 6h16M4 12h16M4 18h9", note: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   pause: "M8 5v14M16 5v14", next: "M5 5l10 7-10 7ZM19 5v14", previous: "M19 5L9 12l10 7ZM5 5v14",
   shuffle: "M3 7h4l9 10h5M3 17h4l3-3.300M13 10.300L16 7h5M18.500 4.500L21 7l-2.500 2.500M18.500 14.500L21 17l-2.500 2.500", repeat: "M4 12V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3M20 12v3a3 3 0 0 1-3 3H5M8 21l-3-3 3-3",

@@ -4,6 +4,7 @@
 //   apple:   Apple Music's own player; full songs for subscribers who sign in there
 import { $, el, icon, art, playArt, button, toast } from "./ui.js";
 import * as store from "./store.js";
+import { thumbs } from "./ratings.js";
 import { videoIn } from "./links.js";
 import { songDetails, youtubeVideos } from "./api.js";
 
@@ -261,7 +262,8 @@ function drawNow() {
         toast(on ? "Liked. It's in your library under Favorites." : "Like removed.");
         dispatchEvent(new Event("playerlike"));
       } } }, icon("heart"), liked ? "Liked" : "Like"),
-      el("button", { type: "button", className: "outline", "aria-label": "Add to playlist", on: { click: () => dispatchEvent(new CustomEvent("addsong", { detail: { ...song } })) } }, icon("plus"), "Add to playlist")),
+      el("button", { type: "button", className: "outline", "aria-label": "Add to playlist", on: { click: () => dispatchEvent(new CustomEvent("addsong", { detail: { ...song } })) } }, icon("plus"), "Add to playlist"),
+      thumbs(song, { text: true })),
     el("div", { className: "controls" },
       round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),

@@ -210,9 +210,10 @@ export function showSettings(root) {
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. The clip goes to a song service to be matched and isn't kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
       el("p", {}, "Your library, playlists and settings stay in this browser. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),
-        el("p", {}, "Discover uses your library, playlists, recent searches and the songs you've played. Those lists, and your history in the Library, also stay in this browser."),
+        el("p", {}, "Discover uses your library, playlists, recent searches, thumbs up and down, and the songs you've played. Those lists, and your history in the Library, also stay in this browser."),
         el("p", {}, "Full songs play in YouTube's or Apple Music's own player, and only if you choose them. They then see that you're playing, as on their own sites. YouTube's player falls under ",
           el("a", { href: "https://www.youtube.com/t/terms", target: "_blank", rel: "noopener noreferrer" }, "YouTube's terms"), " and ",
           el("a", { href: "https://policies.google.com/privacy", target: "_blank", rel: "noopener noreferrer" }, "Google's privacy policy"), "."),
-        store.played().length + store.searches().length > 0 && button("Forget plays and searches", () => { store.forgetPlayed(); store.forgetSearches(); showSettings(root); toast("Plays and searches forgotten."); }, "outline"))));
+        store.played().length + store.searches().length > 0 && button("Forget plays and searches", () => { store.forgetPlayed(); store.forgetSearches(); showSettings(root); toast("Plays and searches forgotten."); }, "outline"),
+        store.ratings().length > 0 && button("Forget thumbs up and down", () => { store.forgetRatings(); showSettings(root); toast("Thumbs forgotten. Suggestions start over from your library and plays."); }, "outline"))));
 }

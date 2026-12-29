@@ -497,3 +497,50 @@ def test_collapse_the_player(page):
     page.get_by_role("button", name="Expand player").click()
     expect(page.locator("#rest")).to_be_visible()
     assert page.problems == []
+
+
+def test_thumbs_steer_discover(page):
+    page = page(playlists=[], found_songs=[{"id": "1", "at": 1, "mode": "listen", "fav": True, "times": 1, "song": song("Fav", "Ann")}])
+    page.route("**/api/artist?*", lambda r: r.fulfill(json={"id": 44984 if "Miles" in r.request.url else 7, "name": "Miles" if "Miles" in r.request.url else "Ann", "genre": "Pop",
+        "songs": [song(f"{'Miles' if 'Miles' in r.request.url else 'Ann'} {i}", "Miles" if "Miles" in r.request.url else "Ann") for i in range(9)], "albums": []}))
+    page.route("**/api/charts?*", lambda r: r.fulfill(json={"songs": [song(f"Hit {i}", f"Star {i % 5}") for i in range(20)]}))
+    page.route("**/mixes.json", lambda r: r.fulfill(json={"groups": [{"name": "Jazz", "mixes": [{"key": "cool", "name": "Cool", "note": "n", "artists": [44984, 2]}]}]}))
+    page.route("**/api/mix?*", lambda r: r.fulfill(json={"songs": [song(f"Cool {i}", "Bill") for i in range(8)]}))
+    view = page.locator("#view-discover")
+    page.get_by_role("link", name="Discover").click()
+    picks = view.locator(".part").first.locator("li")
+    expect(picks.first).to_be_visible()
+    expect(view.get_by_role("button", name="Play More like this", exact=True)).to_have_count(0)
+
+    # Down: the row goes, can come back, and its song isn't suggested again.
+    title, count = picks.first.locator("b").text_content(), picks.count()
+    view.get_by_role("button", name=f"Less like this: {title}").click()
+    expect(picks).to_have_count(count - 1)
+    page.get_by_role("button", name="Undo").click()
+    expect(picks).to_have_count(count)
+    assert page.evaluate("localStorage.getItem('ratings')") == "[]"
+    view.get_by_role("button", name=f"Less like this: {title}").click()
+
+    # Two down for an artist: none of theirs.
+    page.evaluate("""() => { const r = JSON.parse(localStorage.ratings); for (const t of ['x', 'y']) r.push({ at: 1, value: -1, song: { title: t, artist: 'Star 1' } });
+        r.push({ at: 2, value: 1, song: { title: 'So What', artist: 'Miles' } }); localStorage.ratings = JSON.stringify(r); }""")
+    page.reload()
+    expect(view.get_by_role("button", name="Play More like this", exact=True)).to_be_visible()  # from the thumb up
+    expect(view.get_by_role("heading", name="Because you liked Miles")).to_be_visible()
+    text = view.inner_text()
+    assert title not in view.locator("b").all_text_contents() and "Star 1" not in text
+    expect(picks.locator("b", has_text="Cool").first).to_be_visible()  # from the niche that artist belongs to
+
+    # The player and the menu show and change the same thumbs.
+    picks.first.locator(".play").click()
+    up, first = page.locator("#player").get_by_role("button", name="More like this"), picks.first.locator(".rate").first
+    up.click()
+    expect(up).to_have_attribute("aria-pressed", "true")
+    expect(first).to_have_attribute("aria-pressed", "true")
+    picks.first.get_by_role("button", name="More for").click()
+    page.get_by_role("button", name="Take back thumbs up").click()
+    expect(up).to_have_attribute("aria-pressed", "false")
+    page.get_by_role("link", name="Settings").click()
+    page.get_by_role("button", name="Forget thumbs up and down").click()
+    assert page.evaluate("localStorage.getItem('ratings')") == "[]"
+    assert page.problems == []
