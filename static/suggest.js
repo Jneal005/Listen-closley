@@ -1,7 +1,7 @@
 // Suggestions under a search box. What this browser already knows (past searches,
-// saved songs, the chart) shows at once; Apple's catalogue fills in a moment later.
+// saved songs, the chart, a list of well known artists) shows at once; Apple's catalogue fills in a moment later.
 import { el, art, icon } from "./ui.js";
-import { suggest, topSongs } from "./api.js";
+import { suggest, topSongs, artistNames } from "./api.js";
 import * as store from "./store.js";
 
 const WAIT = 220, MOST = 8;
@@ -15,7 +15,7 @@ export function suggestBox(input, { country, pick, play, skip = () => false }) {
   const list = el("ul", { className: "suggest", id: `suggest-${++boxes}`, role: "listbox", "aria-label": "Suggestions", hidden: true });
   Object.assign(input, { autocomplete: "off", spellcheck: false });
   for (const [k, v] of Object.entries({ role: "combobox", "aria-autocomplete": "list", "aria-controls": list.id, "aria-expanded": "false" })) input.setAttribute(k, v);
-  let items = [], at = -1, timer, turn = 0, chart = [], typed = "";
+  let items = [], at = -1, timer, turn = 0, chart = [], known = [], typed = "";
 
   const close = () => { clearTimeout(timer); turn++; items = []; at = -1; list.replaceChildren(); list.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
   const choose = (item) => { if (item.kind === "words") input.value = item.text; close(); input.blur(); pick(item); };
@@ -26,8 +26,9 @@ export function suggestBox(input, { country, pick, play, skip = () => false }) {
     const own = [...store.all().map((e) => e.song), ...store.playlists().flatMap((p) => p.songs), ...chart];
     const songs = new Map(), artists = new Map();
     for (const s of [...own.filter((s) => fits(s.title, words) || fits(`${s.artist} ${s.title}`, words) || fits(`${s.title} ${s.artist}`, words)), ...(found?.songs ?? [])]) if (!songs.has(store.songKey(s))) songs.set(store.songKey(s), { kind: "song", text: s.title, song: s });
-    for (const a of [...(found?.artists ?? []), ...own.filter((s) => s.artist_id && fits(s.artist, words)).map((s) => ({ id: s.artist_id, name: s.artist }))]) if (!artists.has(plain(a.name))) artists.set(plain(a.name), { kind: "artist", text: a.name, id: a.id });
-    const head = [...past, ...[...artists.values()].slice(0, 2)];
+    const named = known.filter(([name]) => fits(name, words)).slice(0, 40).sort(([a], [b]) => plain(b).startsWith(words) - plain(a).startsWith(words));
+    for (const a of [...named.map(([name, id]) => ({ id, name })), ...(found?.artists ?? [])]) if (!artists.has(plain(a.name))) artists.set(plain(a.name), { kind: "artist", text: a.name, id: a.id });
+    const head = [...past, ...[...artists.values()].slice(0, 3)];
     return [...head, ...[...songs.values()].slice(0, MOST - head.length)];
   }
   // As on search pages: what you typed is light, the rest stands out.
@@ -68,7 +69,7 @@ export function suggestBox(input, { country, pick, play, skip = () => false }) {
     }, WAIT);
   }
   input.addEventListener("input", update);
-  input.addEventListener("focus", () => { if (!chart.length) usual(country).then((songs) => { chart = songs; }); update(); });
+  input.addEventListener("focus", () => { if (!chart.length) usual(country).then((songs) => { chart = songs; }); if (!known.length) artistNames().then((list) => { known = list; }, () => {}); update(); });
   input.addEventListener("click", () => { if (list.hidden) update(); });
   input.addEventListener("blur", close);
   input.addEventListener("keydown", (e) => {

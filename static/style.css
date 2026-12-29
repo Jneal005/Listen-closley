@@ -245,6 +245,12 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 #rest .switch { margin: .5rem 0; }
 #rest .switch label { flex: 1; text-align: center; }
 #rest .switch span { padding-inline: .2rem; font-size: .9rem; }
+.auto { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding: 0; border: 0; background: none; font-weight: 650; }
+.auto i { width: 3.1rem; height: 1.8rem; padding: 3px; border-radius: 1rem; background: var(--soft); transition: background .3s; }
+.auto i::before { content: ""; display: block; height: 100%; aspect-ratio: 1; border-radius: 50%; background: var(--panel); transition: transform .3s cubic-bezier(.2, .8, .3, 1); }
+.auto[aria-checked=true] i { background: var(--accent); }
+.auto[aria-checked=true] i::before { transform: translateX(1.3rem); background: var(--on); }
+.auto:disabled { opacity: .5; cursor: default; }
 #seek { width: 100%; accent-color: var(--coral); display: block; min-height: 32px; }
 .nexthead { display: flex; align-items: center; margin-top: .75rem; }
 .nexthead h2 { flex: 1; font-size: 1.15rem; font-weight: 700; }

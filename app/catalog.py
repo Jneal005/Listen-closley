@@ -63,10 +63,10 @@ class Catalog:
         body = await self._get(ITUNES, patient=False, term=words, entity="song", limit=25)
         songs = list({(c.title.casefold(), c.artist.casefold()): c for c in reversed([c for c in map(from_itunes, body.get("results", [])) if c])}.values())[::-1]
         start = re.compile(r"(?:^|\W)" + re.escape(plain(words).strip()))
-        # Names like "A & B" share one of the two artists' numbers, so the shortest name is the right one.
+        # "A & B" carries only one artist's number, so it is left out.
         artists: dict[int, str] = {}
         for c in songs:
-            if c.artist_id and start.search(plain(c.artist)) and len(c.artist) < len(artists.get(c.artist_id, c.artist + " ")):
+            if c.artist_id and (not re.search("[,&]", c.artist) or re.search("[,&]", words)) and start.search(plain(c.artist)) and len(c.artist) < len(artists.get(c.artist_id, c.artist + " ")):
                 artists[c.artist_id] = c.artist
         return {"songs": songs[:8], "artists": [{"id": i, "name": n} for i, n in artists.items()][:3]}
 

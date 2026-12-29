@@ -57,7 +57,7 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 - **Playlists:** make them in the Library, or from the three dots next to any song. Edit, reorder, shuffle and queue songs.
 - **Add by link:** paste a YouTube link in the Library, or in a playlist's search box, and the song is saved with its title, artist and
   cover. It then plays that exact video.
-- **Player:** plays any list with 30 second previews, full songs in YouTube's own player, or Apple Music's own player (full songs
+- **Player:** an autoplay switch decides if the next song starts by itself. It plays any list with 30 second previews, full songs in YouTube's own player, or Apple Music's own player (full songs
   for subscribers who sign in there). For automatic YouTube matches, set `YOUTUBE_API_KEY` (free, 100 song searches a day).
   Songs with no video play their preview instead. Without a key, paste a song's YouTube link once and it's remembered. YouTube's rules: its video stays visible and uncovered.
 - **Artists and albums:** press an artist's or album's name anywhere to see their songs, albums, EPs and singles.
@@ -86,6 +86,6 @@ Apple's catalogue, but never audio.
 
 - `app/recognizers/base.py` is the interface. Each service is one file beside it, listed in `__init__.py`.
 - `app/main.py` receives the clip and tries the services in order.
-- `app/catalog.py` gets song details, artists, albums, charts and search results. `app/youtube.py` finds videos and
+- `static/names.json` is the list of artist names and Apple numbers behind instant search suggestions. `app/catalog.py` gets song details, artists, albums, charts and search results. `app/youtube.py` finds videos and
   `static/player.js` plays lists. `static/discover.js` chooses the suggestions.
 - `static/` is the page: `app.js` runs the listen screen, `song.js` the song page, `views.js` the other screens, `store.js` saves, `recorder.js` records, `logo.js` animates the name.

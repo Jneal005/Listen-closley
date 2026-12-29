@@ -11,7 +11,7 @@ const WAYS = { preview: "Previews", youtube: "YouTube", apple: "Apple Music" };
 const NOTES = {
   preview: "30 seconds of each song, provided courtesy of iTunes.",
   youtube: "Full songs, free. YouTube may show ads.",
-  apple: "Full songs if you sign in to Apple Music in the player and have a subscription, otherwise 30 seconds. Press Next for the next song.",
+  apple: "Full songs if you sign in to Apple Music in the player and have a subscription, otherwise 30 seconds. Press Next for the next song, because autoplay can't reach this player.",
 };
 const audio = new Audio();
 let queue = [], at = -1, turn = null, playing = false, repeat = false, misses = 0;
@@ -71,6 +71,7 @@ async function fillIn(song) {
   } catch { /* treated as a song that can't be played */ }
 }
 function skip(song, why) {
+  if (!store.settings.autoplay) { audio.pause(); playing = false; drawNow(); return toast(`${why} "${song.title}" can't be played this way.`); }
   if (++misses >= queue.length) { misses = 0; audio.pause(); playing = false; drawNow(); toast(`${why} Nothing else in the list can be played this way.`); return; }
   toast(`${why} Skipping "${song.title}".`);
   next();
@@ -79,6 +80,12 @@ export function next() {
   if (at + 1 < queue.length) play(at + 1);
   else if (repeat && queue.length) play(0);
   else { playing = false; drawNow(); }
+}
+// A song came to its end by itself.
+function ended() {
+  if (store.settings.autoplay) return next();
+  playing = false;
+  drawNow();
 }
 function previous() {
   if (way() === "preview" && audio.currentTime > 4) { audio.currentTime = 0; return; }
@@ -112,7 +119,7 @@ function playPreview(song, mine) {
   });
 }
 audio.onplay = audio.onpause = () => { playing = !audio.paused; drawNow(); };
-audio.onended = () => next();
+audio.onended = ended;
 audio.ontimeupdate = () => { const s = $("seek"); if (s && audio.duration) s.value = String((audio.currentTime / audio.duration) * 100); };
 
 // ---- YouTube ----
@@ -160,7 +167,7 @@ async function playYouTube(song, mine) {
           if (data === 1) on.started();
           playing = data === 1 || data === 3;
           drawNow();
-          if (data === 0) next();
+          if (data === 0) ended();
         },
       } });
     }).catch(() => toast("YouTube's player didn't load. Songs won't move on by themselves."));
@@ -251,6 +258,11 @@ function drawRest() {
   const pick = (value) => el("label", {}, el("input", { type: "radio", name: "playwith", value, checked: how === value, on: { change: () => { store.set("playWith", value); clearStage(); play(at); } } }), el("span", {}, WAYS[value]));
   $("rest").replaceChildren(...[
     how === "preview" && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; } } }),
+   el("button", { type: "button", className: "auto", role: "switch", "aria-checked": String(store.settings.autoplay && how !== "apple"), disabled: how === "apple", on: { click: (e) => {
+      store.set("autoplay", !store.settings.autoplay);
+      e.currentTarget.setAttribute("aria-checked", String(store.settings.autoplay));
+      toast(store.settings.autoplay ? "Autoplay is on. The next song starts by itself." : "Autoplay is off. Music stops when this song ends.");
+    } } }, el("span", {}, "Autoplay"), el("i")),
     el("div", { className: "switch", role: "radiogroup", "aria-label": "Play with" }, Object.keys(WAYS).map(pick)),
     el("p", { className: "soft small" }, NOTES[how]),
     el("div", { className: "nexthead" }, el("h2", {}, "Up next"),

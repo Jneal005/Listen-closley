@@ -323,6 +323,7 @@ def test_suggestions_while_typing(page):
     page.route("**/api/charts?*", lambda r: r.fulfill(json={"songs": [song("Table", "Cy")]}))
     page.route("**/api/search?*", lambda r: r.fulfill(json={"songs": [song("Result")]}))
     page.route("**/api/song?*", lambda r: r.fulfill(json={"song": None, "more": []}))
+    page.route("**/names.json", lambda r: r.fulfill(json=[["Al Taylor", 1], ["Taylor Swift", 2], ["Bo", 4]][1:]))
     asked = []
     def suggest(route):
         asked.append(route.request.url)
@@ -335,7 +336,7 @@ def test_suggestions_while_typing(page):
     box.click()
     expect(options).to_have_text(["tame songs", "jazz"])
     box.press_sequentially("ta", delay=40)
-    expect(options.locator("b")).to_have_text(["tame songs", "Taylor", "Tay", "Tango", "Table", "Take Off"])
+    expect(options.locator("b")).to_have_text(["tame songs", "Taylor Swift", "Taylor", "Tango", "Table", "Take Off"])
     assert len(asked) == 1  # one request per pause, not per letter
     assert options.first.locator(".typed").text_content() == "ta"
 
@@ -365,4 +366,28 @@ def test_suggestions_while_typing(page):
     page.locator("#add-words").fill("take")
     page.locator("#view-playlist [role=option]", has_text="Take Off").click()
     expect(page.get_by_role("button", name="Add Result")).to_be_visible()
+    assert page.problems == []
+
+
+def test_autoplay_can_be_switched_off(page):
+    page = page(phone=False, seconds=0.6, playlists=playlist("One", "Two", "Three"))
+    page.evaluate("location.hash = '#playlist-5'")
+    page.get_by_role("button", name="Play", exact=True).first.click()
+    now, auto = page.locator("#now b"), page.get_by_role("switch", name="Autoplay")
+    expect(auto).to_have_attribute("aria-checked", "true")
+    auto.click()
+    expect(auto).to_have_attribute("aria-checked", "false")
+    playing = now.text_content()
+    page.wait_for_timeout(1800)  # three songs' worth
+    expect(now).to_have_text(playing)
+    expect(page.locator("#now").get_by_role("button", name="Play", exact=True)).to_be_visible()
+
+    # It stays off after a reload, Next still works, and switching it on lets the list run again.
+    page.reload()
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_timeout(1200)
+    expect(now).to_have_text("One")
+    page.get_by_role("switch", name="Autoplay").click()
+    page.get_by_role("button", name="Next song").click()
+    expect(now).to_have_text("Three")
     assert page.problems == []
