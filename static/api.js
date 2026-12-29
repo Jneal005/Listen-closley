@@ -1,18 +1,26 @@
-// How the page talks to the recognizer. The demo page swaps this one file.
-export const wording = {};
-
-export async function loadConfig() { return (await fetch("/api/config")).json(); }
-
-// The passcode someone typed, kept on this device. Sent only to this app's server.
+// The only file that talks to the server.
 const KEY = "passcode";
-export const passcode = {
-  get() { try { return localStorage.getItem(KEY) ?? this.now ?? ""; } catch { return this.now ?? ""; } },
-  set(value) { this.now = value; try { localStorage.setItem(KEY, value); } catch { /* kept until reload */ } },
+let typed = "";
+export const passcode = { // only used if the server has one set
+  get() { try { return localStorage.getItem(KEY) ?? typed; } catch { return typed; } },
+  set(value) { typed = value; try { localStorage.setItem(KEY, value); } catch { /* kept until reload */ } },
 };
+
+async function get(path, params) {
+  const res = await fetch(params ? `${path}?${new URLSearchParams(params)}` : path, { signal: AbortSignal.timeout(20000) });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error?.message ?? "Something went wrong on the server. Try again.");
+  return body;
+}
+export const loadConfig = () => get("/api/config");
+export const songDetails = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
+export const searchSongs = (q) => get("/api/search", { q });
+export const topSongs = (country) => get("/api/charts", { country });
 
 export async function identify(clip, mode) {
   const res = await fetch(`/api/identify?mode=${mode}`, {
-    method: "POST", headers: { "Content-Type": "audio/wav", "X-Passcode": encodeURIComponent(passcode.get()) }, body: clip, signal: AbortSignal.timeout(45000),
+    method: "POST", headers: { "Content-Type": "audio/wav", "X-Passcode": encodeURIComponent(passcode.get()) },
+    body: clip, signal: AbortSignal.timeout(45000),
   });
   const body = await res.json();
   return res.ok || body.error ? body : { error: { message: "Something went wrong on the server. Try again." } };

@@ -3,36 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
+<meta name="description" content="Names the song playing around you.">
 <meta name="theme-color" content="#e9f0ea" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c1b17" media="(prefers-color-scheme: dark)">
 <title>Listen</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
-<body data-mode="listen" data-state="idle">
-<header><h1 id="name"></h1></header>
+<body data-mode="listen" data-state="idle" data-view="listen">
+<header>
+  <h1 id="name"></h1>
+  <nav id="nav" aria-label="Main"></nav>
+</header>
 <main>
-  <section class="finder" aria-label="Find a song">
+  <section id="view-listen" class="finder" aria-label="Find a song">
     <div class="switch" role="radiogroup" aria-label="What are you doing?">
       <label><input type="radio" name="mode" value="listen" checked><span>Song playing</span></label>
       <label><input type="radio" name="mode" value="hum"><span>Humming</span></label>
     </div>
-    <button id="listen" type="button">
+    <button id="listen-button" type="button">
       <canvas id="level" aria-hidden="true"></canvas>
       <strong id="label">Tap to listen</strong>
     </button>
     <p id="hint"></p>
+    <section id="result" class="panel" aria-live="polite" tabindex="-1" hidden></section>
+    <div id="latest"></div>
   </section>
-  <div class="side">
-    <section id="result" aria-live="polite" tabindex="-1" hidden></section>
-    <section class="history" aria-labelledby="history-title">
-      <div class="row"><h2 id="history-title">Found songs</h2><button id="clear" class="quiet" type="button" hidden>Delete all</button></div>
-      <p id="empty">Songs you find are listed here. The list stays on this device.</p>
-      <ul id="history"></ul>
-    </section>
-  </div>
+  <section id="view-library" hidden></section>
+  <section id="view-charts" hidden></section>
+  <section id="view-search" hidden></section>
+  <section id="view-settings" hidden></section>
+  <section id="view-song" hidden></section>
 </main>
 <div id="toast" role="status" hidden></div>
 </body>

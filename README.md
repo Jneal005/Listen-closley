@@ -44,11 +44,22 @@ The daily cap is approximate there, because Vercel may run several copies of the
 
 It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises only the same recording, not covers.
 
+## What's in the app
+
+- **Listen:** one big button. Finds a playing song, or guesses a hummed one once ACRCloud is set up.
+- **Song page:** cover, 30-second preview, album, year, genre, length, links to Spotify, YouTube and Apple Music, sharing, and more by the artist.
+- **Library:** every song you find, with favorites, search, sorting and a downloadable list.
+- **Charts:** the 50 most played songs in 24 countries. **Search:** look a song up by name.
+- **Settings:** light or dark, which music service opens first, keep trying, vibration, and adding the app to your home screen.
+
+Details, previews, charts and search come from Apple's free catalogue, which needs no key.
+
 ## Privacy
 
 The microphone is on only between pressing the button and the end of the countdown. The clip stays in memory,
-goes to the recognition service, and is dropped. History lives in your browser. To find missing album art, the server sends the title and
-artist (never audio) to Apple's iTunes Search; set `ARTWORK_LOOKUP=off` to stop that.
+goes to the recognition service, and is dropped. If sending fails, the page holds the clip in memory until you send it
+again, record again or close it. The library and settings live in your browser. Titles, artists and search words go to
+Apple's catalogue, but never audio.
 
 ## Tests
 
@@ -61,4 +72,5 @@ artist (never audio) to Apple's iTunes Search; set `ARTWORK_LOOKUP=off` to stop 
 
 - `app/recognizers/base.py` is the interface. Each service is one file beside it, listed in `__init__.py`.
 - `app/main.py` receives the clip and tries the services in order.
-- `static/` is the page: `recorder.js` records, `history.js` saves, `app.js` draws the screen.
+- `app/catalog.py` gets song details, charts and search results.
+- `static/` is the page: `app.js` runs the listen screen, `song.js` the song page, `views.js` the other screens, `store.js` saves, `recorder.js` records, `logo.js` animates the name.

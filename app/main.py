@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from urllib.parse import unquote
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .artwork import fill_missing, present
+from .catalog import Catalog, CatalogError
 from .audio import BadClip, is_silent, read_wav
 from .config import ROOT, Settings, load_settings
 from .quota import DailyCap
@@ -26,6 +27,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     s = settings or load_settings()
     http = client or httpx.AsyncClient(timeout=20)
     chains = build_chains(s, http)
+    catalog = Catalog(http)
     cap = DailyCap(s.data_dir / "usage.json", s.daily_limit)
 
     @asynccontextmanager
@@ -39,12 +41,12 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def headers(request: Request, call_next):
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            "default-src 'self'; img-src 'self' https: data:; media-src https://audio-ssl.itunes.apple.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=()"
-        response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api") else "no-cache"
+        response.headers.setdefault("Cache-Control", "no-store" if request.url.path.startswith("/api") else "no-cache")
         return response
 
     def fail(status: int, code: str, message: str) -> JSONResponse:
@@ -103,6 +105,34 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         if problem:
             return fail(503, problem.code, problem.message)
         return {"status": "no_match", "reason": "unknown", "mode": mode, "candidates": []}
+
+    def public(body: dict) -> JSONResponse:
+        # The same for everyone, so it can be reused instead of asking Apple again.
+        return JSONResponse(body, headers={"Cache-Control": "public, max-age=600, s-maxage=21600"})
+
+    unavailable = "Apple's music catalogue isn't answering right now. Try again in a minute."
+
+    @app.get("/api/song")
+    async def song(title: str = Query(min_length=1, max_length=200), artist: str = Query("", max_length=200)):
+        try:
+            found, more = await catalog.details(title, artist)
+        except CatalogError:
+            return fail(503, "catalog", unavailable)
+        return public({"song": present(found) if found else None, "more": [present(c) for c in more]})
+
+    @app.get("/api/search")
+    async def search(q: str = Query(min_length=1, max_length=200)):
+        try:
+            return public({"songs": [present(c) for c in await catalog.search(q)]})
+        except CatalogError:
+            return fail(503, "catalog", unavailable)
+
+    @app.get("/api/charts")
+    async def charts(country: str = Query("us", pattern="^[a-z]{2}$")):
+        try:
+            return public({"songs": [present(c) for c in await catalog.charts(country)]})
+        except CatalogError:
+            return fail(503, "catalog", unavailable)
 
     @app.get("/")
     async def index():

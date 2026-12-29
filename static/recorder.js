@@ -51,9 +51,9 @@ export async function record({ seconds, onLevel, onStart, signal }) {
 // Hands over blocks of samples through node.port.onmessage.
 async function tap(ctx) {
   try {
-    await ctx.audioWorklet.addModule(self.WORKLET_URL ?? "worklet.js");
+    await ctx.audioWorklet.addModule("worklet.js");
     return new AudioWorkletNode(ctx, "tap", { numberOfOutputs: 1 });
-  } catch { // older browsers, or pages that may not load a worklet
+  } catch { // older browsers
     const node = ctx.createScriptProcessor(2048, 1, 1);
     node.port = { onmessage: null };
     node.onaudioprocess = (e) => node.port.onmessage?.({ data: e.inputBuffer.getChannelData(0).slice() });

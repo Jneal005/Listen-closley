@@ -16,6 +16,10 @@ class Candidate:
     art_url: str | None = None
     score: int | None = None  # 0 to 100, or None when the service gives no score
     links: dict[str, str] = field(default_factory=dict)  # spotify, youtube, apple_music
+    genre: str | None = None
+    seconds: int | None = None
+    preview_url: str | None = None
+    heard_at: str | None = None  # how far into the song the clip was, such as "01:23"
 
 
 class RecognizerError(Exception):

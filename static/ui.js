@@ -1,0 +1,66 @@
+// Small building blocks shared by every screen. Text from services is always set
+// as text, never as markup.
+export const $ = (id) => document.getElementById(id);
+
+export function el(tag, props = {}, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "on") for (const [type, fn] of Object.entries(v)) node.addEventListener(type, fn);
+    else if (k in node) node[k] = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...kids.flat().filter((k) => k != null && k !== false));
+  return node;
+}
+export const button = (text, click, className = "solid") => el("button", { type: "button", className, on: { click } }, text);
+
+const PATHS = {
+  listen: "M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4",
+  library: "M5 4v16M10 4v16M15 4.5l4.500 15",
+  charts: "M5 20v-6M12 20V4M19 20v-10",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.200 16.200 21 21",
+  settings: "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500v5M8 14.500v5",
+  heart: "M12 20C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 9 1.500C21 12 19 15 12 20Z",
+  share: "M12 15V3M8 6.500 12 3l4 3.500M5 12v8h14v-8",
+  trash: "M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13",
+  back: "M15 5l-7 7 7 7",
+  play: "M8 5l11 7-11 7Z", stop: "M7 7h10v10H7Z",
+};
+export function icon(name) {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", `icon icon-${name}`); svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", PATHS[name]); svg.append(path);
+  return svg;
+}
+
+export function art(song) {
+  const box = el("div", { className: "art" }), letter = (song.title.match(/[\p{L}\p{N}]/u) ?? ["?"])[0].toUpperCase();
+  if (!song.art_url) { box.textContent = letter; return box; }
+  box.append(el("img", { src: song.art_url, alt: "", loading: "lazy", referrerPolicy: "no-referrer", on: { error: () => { box.textContent = letter; } } }));
+  return box;
+}
+
+// A row of covers that scrolls sideways.
+export function shelf(title, songs, open) {
+  return el("section", { className: "shelf" }, el("h2", {}, title),
+    el("ul", {}, songs.map((song) => el("li", {}, el("button", { type: "button", on: { click: () => open(song) } },
+      art(song), el("b", {}, song.title), el("span", { className: "soft" }, song.artist))))));
+}
+
+export function songRow(song, open, { rank, note, extra } = {}) {
+  return el("li", {}, rank && el("span", { className: "rank" }, String(rank)),
+    el("button", { type: "button", className: "open", on: { click: () => open(song) } }, art(song),
+      el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, [song.artist, note].filter(Boolean).join(", ")))),
+    extra);
+}
+
+let toastTimer;
+export function toast(message, ...extra) {
+  $("toast").replaceChildren(message, ...extra);
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("toast").hidden = true), 6000);
+}
+export function undoable(message, undo) {
+  toast(message, el("button", { type: "button", on: { click: () => { undo(); $("toast").hidden = true; } } }, "Undo"));
+}

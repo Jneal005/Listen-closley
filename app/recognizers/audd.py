@@ -57,4 +57,5 @@ class AudD:
             year=year_of(song.get("release_date")),
             art_url=art,
             links={k: v for k, v in links.items() if v},
+            heard_at=song.get("timecode") or None,
         )]

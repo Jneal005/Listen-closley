@@ -20,6 +20,10 @@ def sign(key: str, secret: str, timestamp: str) -> str:
     return base64.b64encode(hmac.new(secret.encode(), text.encode(), hashlib.sha1).digest()).decode()
 
 
+def clock(ms: object) -> str | None:
+    return f"{int(ms) // 60000:02}:{int(ms) // 1000 % 60:02}" if isinstance(ms, (int, float)) and ms > 0 else None
+
+
 class ACRCloud:
     name = "acrcloud"
     modes = frozenset({"listen", "hum"})
@@ -89,4 +93,5 @@ class ACRCloud:
             year=year_of(item.get("release_date")),
             score=score,
             links=links,
+            heard_at=clock(item.get("play_offset_ms")) if mode == "listen" else None,
         )
