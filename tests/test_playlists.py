@@ -391,3 +391,45 @@ def test_autoplay_can_be_switched_off(page):
     page.get_by_role("button", name="Next song").click()
     expect(now).to_have_text("Three")
     assert page.problems == []
+
+
+def test_history(page):
+    day = 864e5
+    now = page(phone=True).evaluate("Date.now()")
+    old = [{"at": now - 40 * day, "times": 3, "song": {"title": "Old one", "artist": "Zed"}}]  # from before there was a history
+    page = page(phone=True, finder=True, playlists=playlist("One", "Two"), played_songs=old)
+    page.route("**/api/youtube?*", lambda r: r.fulfill(json={"ids": ["aaaaaaaaaaa"]}))
+    page.evaluate("location.hash = '#playlist-5'")
+    page.get_by_role("button", name="Play", exact=True).first.click()
+    page.wait_for_function("() => self.fakeVideo?.state === 1")
+    page.evaluate("fakeVideo.set(2); fakeVideo.set(1); fakeVideo.set(3); fakeVideo.set(1)")  # pausing doesn't count again
+    page.get_by_role("link", name="Library").click()
+    page.get_by_role("radio", name="History").check()
+    body = page.locator(".librarybody")
+    expect(body.locator("li .open b")).to_have_text(["One", "Old one"])
+    expect(body.locator("h3").first).to_contain_text("Today, ")
+    assert __import__("re").search(r"\d{1,2}:\d\d.*, Ann", body.locator("li").first.inner_text())
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+    # It grows while you watch, and the same song played twice is there twice.
+    page.get_by_role("button", name="Next song").click()
+    expect(body.locator("li .open b")).to_have_text(["Two", "One", "Old one"])
+    page.get_by_role("button", name="Previous song").click()
+    expect(body.locator("li .open b")).to_have_text(["One", "Two", "One", "Old one"])
+    expect(body).to_contain_text("4 plays of 3 songs")
+
+    # Search, remove one, undo, clear, and it's all still so after a reload.
+    page.get_by_label("Search your history").fill("zed")
+    expect(body.locator("li")).to_have_count(1)
+    page.get_by_label("Search your history").fill("")
+    body.get_by_role("button", name="Remove Two").click()
+    expect(body.locator("li .open b")).to_have_text(["One", "One", "Old one"])
+    page.get_by_role("button", name="Undo").click()
+    expect(body.locator("li")).to_have_count(4)
+    page.reload()
+    page.get_by_role("radio", name="History").check()
+    expect(body.locator("li")).to_have_count(4)
+    page.get_by_role("button", name="Clear history").click()
+    expect(body).to_contain_text("Nothing played yet")
+    assert page.evaluate("localStorage.getItem('played-songs')") == "[]"
+    assert page.problems == []

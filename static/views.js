@@ -10,7 +10,7 @@ import { topSongs } from "./api.js";
 
 // ---- library ----
 const look = { words: "", show: "all", sort: "new", tab: "songs" };
-const TABS = { songs: "Songs", playlists: "Playlists", artists: "Artists", albums: "Albums" };
+const TABS = { songs: "Songs", playlists: "Playlists", artists: "Artists", albums: "Albums", history: "History" };
 
 export function showLibrary(root, links) {
   const body = el("div", { className: "librarybody" });
@@ -18,6 +18,7 @@ export function showLibrary(root, links) {
   const fill = () => {
     adder.hidden = look.tab !== "songs";
     if (look.tab === "playlists") return playlistWall(body, links.openPlaylist);
+    if (look.tab === "history") return showHistory(body, links.openSong);
     if (look.tab === "songs") return showSongs(body, links.openSong);
     // Artists and albums of the songs in the library and in playlists.
     const songs = [...store.all().map((e) => e.song), ...store.playlists().flatMap((p) => p.songs)], groups = new Map();
@@ -83,6 +84,46 @@ function showSongs(root, open) {
       button("Delete all", () => { const before = store.all(); store.save([]); showSongs(root, open); undoable("All songs deleted.", () => { store.save(before); showSongs(root, open); }); }, "quiet")));
   fill();
 }
+
+// ---- history ----
+const clock = (at) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+function fullDay(at) {
+  const name = dayName(at), date = new Date(at), near = name === "Today" || name === "Yesterday";
+  return `${near ? name : date.toLocaleDateString(undefined, { weekday: "long" })}, ${date.toLocaleDateString(undefined, { month: "long", day: "numeric", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" })}`;
+}
+let renew = null; // redraws the history while it's on screen
+
+function showHistory(root, open) {
+  let words = "", most = 100;
+  const head = el("p", { className: "soft" }), rows = el("div");
+  const input = el("input", { type: "search", id: "history-words", placeholder: "Search your history", "aria-label": "Search your history", on: { input: () => { words = input.value.trim().toLowerCase(); most = 100; fill(); } } });
+  const undo = (before) => () => store.restorePlays(before);
+  const clear = button("Clear history", () => { const before = store.playsBackup(); store.forgetPlayed(); undoable("History cleared.", undo(before)); }, "outline");
+  const bar = el("div", { className: "bar" }, input, clear);
+  function fill() {
+    const all = store.history(), found = all.filter((e) => `${e.song.title} ${e.song.artist} ${e.song.album ?? ""}`.toLowerCase().includes(words)), days = new Map();
+    const songs = new Set(all.map((e) => store.songKey(e.song))).size;
+    head.textContent = `${all.length} ${all.length === 1 ? "play" : "plays"} of ${songs} ${songs === 1 ? "song" : "songs"}. Kept in this browser only.`;
+    head.hidden = bar.hidden = !all.length;
+    if (!all.length) return rows.replaceChildren(el("div", { className: "panel" }, el("h3", {}, "Nothing played yet"), el("p", {}, "Every song you play in the app shows up here, with the date and time.")));
+    for (const e of found.slice(0, most)) { const d = fullDay(e.at); days.set(d, [...(days.get(d) ?? []), e]); }
+    rows.replaceChildren(...[...days].map(([day, plays]) => el("section", {}, el("h3", {}, day), el("ul", { className: "rows wide" }, plays.map((e) => songRow(e.song, open, { when: clock(e.at), extra:
+      el("div", { className: "moves" }, moreButton(e.song), el("button", { type: "button", className: "round", "aria-label": `Remove ${e.song.title}, ${clock(e.at)}, from history`, on: { click: () => {
+        const before = store.playsBackup(); store.forgetPlay(e.at); undoable(`"${e.song.title}" removed from history.`, undo(before));
+      } } }, icon("close"))) }))))));
+    if (!found.length) rows.replaceChildren(el("p", { className: "soft" }, "No plays match."));
+    if (found.length > most) rows.append(button("Show more", () => { most += 200; fill(); }, "outline"));
+  }
+  renew = () => {
+    const at = [...rows.querySelectorAll(".play")].indexOf(document.activeElement), before = rows.querySelectorAll(".play").length;
+    fill();
+    const now = rows.querySelectorAll(".play");
+    if (at >= 0) now[at + Math.max(0, now.length - before)]?.focus({ preventScroll: true });
+  };
+  root.replaceChildren(head, bar, rows);
+  fill();
+}
+addEventListener("historychange", () => { if (look.tab === "history" && document.body.dataset.view === "library") renew?.(); });
 
 function dayName(at) {
   const day = (d) => new Date(d).setHours(0, 0, 0, 0), ago = Math.round((day(Date.now()) - day(at)) / 864e5);
@@ -169,7 +210,7 @@ export function showSettings(root) {
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. The clip goes to a song service to be matched and isn't kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
       el("p", {}, "Your library, playlists and settings stay in this browser. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),
-        el("p", {}, "Discover uses your library, playlists, recent searches and the songs you've played. Those lists also stay in this browser."),
+        el("p", {}, "Discover uses your library, playlists, recent searches and the songs you've played. Those lists, and your history in the Library, also stay in this browser."),
         el("p", {}, "Full songs play in YouTube's or Apple Music's own player, and only if you choose them. They then see that you're playing, as on their own sites. YouTube's player falls under ",
           el("a", { href: "https://www.youtube.com/t/terms", target: "_blank", rel: "noopener noreferrer" }, "YouTube's terms"), " and ",
           el("a", { href: "https://policies.google.com/privacy", target: "_blank", rel: "noopener noreferrer" }, "Google's privacy policy"), "."),

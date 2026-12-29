@@ -50,13 +50,43 @@ export function saveVideos(song, ids, chosen = false) {
   write("videos", { ...Object.fromEntries(fresh), [songKey(song)]: { ids, at: Date.now(), chosen } });
 }
 
-// ---- songs whose preview was played, used only for suggestions ----
+// ---- history: every play with its time. Songs are kept once, however often they're played. ----
+const PLAYS = 5000;
+function log() {
+  const kept = read("history", null);
+  if (Array.isArray(kept?.plays)) return kept;
+  const old = played(); // plays from before there was a history: the last time for each song
+  return { songs: Object.fromEntries(old.map((e) => [songKey(e.song), e.song])), plays: old.map((e) => [e.at, songKey(e.song)]) };
+}
+function saveLog({ songs, plays }) {
+  for (let most = PLAYS; most > 20; most = Math.floor(Math.min(most, plays.length) / 2)) { // if the browser is full, the oldest go first
+    const kept = plays.slice(0, most), used = new Set(kept.map(([, k]) => k));
+    if (write("history", { songs: Object.fromEntries(Object.entries(songs).filter(([k]) => used.has(k))), plays: kept })) break;
+  }
+  dispatchEvent(new Event("historychange"));
+}
+/** Newest first: { at, song }. */
+export const history = () => { const { songs, plays } = log(); return plays.filter(([, k]) => songs[k]).map(([at, k]) => ({ at, song: { ...songs[k] } })); };
+export function forgetPlay(at) {
+  const all = log(), gone = all.plays.find((p) => p[0] === at)?.[1];
+  all.plays = all.plays.filter((p) => p[0] !== at);
+  if (!all.plays.some((p) => p[1] === gone)) write("played-songs", played().filter((e) => songKey(e.song) !== gone));
+  saveLog(all);
+}
+export const playsBackup = () => [log(), played()];
+export function restorePlays([all, list]) { write("played-songs", list); saveLog(all); }
+
+// ---- songs that were played, used only for suggestions ----
 export const played = () => { const list = read("played-songs", []); return Array.isArray(list) ? list : []; };
 export function addPlayed(song) {
+  const all = log(), id = songKey(song);
+  all.songs[id] = { ...all.songs[id], ...keep(song) };
+  all.plays.unshift([Math.max(Date.now(), (all.plays[0]?.[0] ?? 0) + 1), id]); // times are also what tells plays apart
+  saveLog(all);
   const old = played().find((e) => same(e.song, song)), { title, artist, artist_id, genre } = song;
   write("played-songs", [{ at: Date.now(), times: (old?.times ?? 0) + 1, song: { title, artist, artist_id, genre } }, ...played().filter((e) => !same(e.song, song))].slice(0, 100));
 }
-export const forgetPlayed = () => write("played-songs", []);
+export const forgetPlayed = () => restorePlays([{ songs: {}, plays: [] }, []]);
 
 // ---- settings ----
 const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "", playWith: "", autoplay: true };

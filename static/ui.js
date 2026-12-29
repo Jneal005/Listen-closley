@@ -75,12 +75,12 @@ export function shelf(title, songs, open) {
 // Opens the menu for a song: play it, queue it or add it to a playlist.
 export const moreButton = (song) => el("button", { type: "button", className: "round", "aria-label": `More for ${song.title}`, on: { click: () => dispatchEvent(new CustomEvent("songmenu", { detail: song })) } }, icon("more"));
 
-export function songRow(song, open, { rank, note, extra } = {}) {
+export function songRow(song, open, { rank, when, note, extra } = {}) {
   const plain = extra === false; // not a song, such as an artist
   return el("li", {}, rank && el("span", { className: "rank" }, String(rank)),
     !plain && playArt(song),
     el("button", { type: "button", className: plain ? "open whole" : "open", on: { click: () => open(song) } }, plain && art(song),
-      el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, [song.artist, note].filter(Boolean).join(", ")))),
+      el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, [when, song.artist, note].filter(Boolean).join(", ")))),
     extra === undefined ? moreButton(song) : extra);
 }
 

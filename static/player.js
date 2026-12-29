@@ -146,7 +146,8 @@ async function playYouTube(song, mine) {
   };
   if (!ids.length) return instead(problem || (finder ? "No YouTube video was found." : ""));
   const left = [...ids];
-  const started = () => { misses = 0; store.addPlayed(song); };
+  let counted = false; // pausing and going on is still one play
+  const started = () => { misses = 0; if (!counted) store.addPlayed(song); counted = true; };
   const broken = () => { if (turn !== mine) return; left.shift(); left.length ? show() : instead("YouTube doesn't allow this video here."); };
   const show = () => {
     if (video?.loadVideoById && $("stage").querySelector("iframe")) { Object.assign(video.on, { started, broken }); return video.loadVideoById(left[0]); }
@@ -197,6 +198,7 @@ function playApple(song) {
   try { url = new URL(song.links.apple_music.url); } catch { /* no link */ }
   if (!song.links?.apple_music?.direct || url?.hostname !== "music.apple.com") return skip(song, "Apple Music doesn't have this song.");
   misses = 0;
+  store.addPlayed(song); // opened there; what happens inside can't be seen from here
   url.hostname = "embed.music.apple.com";
   $("stage").replaceChildren(el("iframe", { className: "applemusic", title: "Apple Music player", src: url.href, allow: "autoplay *; encrypted-media *; fullscreen *; clipboard-write" }));
   document.body.classList.add("has-stage");
