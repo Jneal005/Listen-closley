@@ -15,6 +15,7 @@ async function get(path, params) {
 export const loadConfig = () => get("/api/config");
 export const songDetails = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const search = (q, kind) => get("/api/search", { q, kind });
+export const suggest = (q) => get("/api/suggest", { q: q.slice(0, 200) });
 export const artistPage = (who) => get("/api/artist", who); // { id } or { name }
 export const albumPage = (id) => get("/api/album", { id });
 export const youtubeVideos = ({ title, artist }) => get("/api/youtube", { title: title.slice(0, 200), artist: artist.slice(0, 200) });

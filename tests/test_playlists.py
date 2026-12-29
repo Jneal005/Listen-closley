@@ -316,3 +316,53 @@ def test_the_player_leaves_room_for_the_page(page, width, height):
         assert player["height"] < height / 2
     page.get_by_role("link", name="Search").click()
     assert page.evaluate("document.documentElement.scrollWidth") <= width
+
+
+def test_suggestions_while_typing(page):
+    page = page(playlists=[{"id": "p", "name": "Mine", "at": 1, "songs": [{**song("Tango", "Tay"), "artist_id": 9}]}], searches=["tame songs", "jazz"])
+    page.route("**/api/charts?*", lambda r: r.fulfill(json={"songs": [song("Table", "Cy")]}))
+    page.route("**/api/search?*", lambda r: r.fulfill(json={"songs": [song("Result")]}))
+    page.route("**/api/song?*", lambda r: r.fulfill(json={"song": None, "more": []}))
+    asked = []
+    def suggest(route):
+        asked.append(route.request.url)
+        route.fulfill(json={"artists": [{"id": 3, "name": "Taylor"}], "songs": [song("Take Off", "Bo")]})
+    page.route("**/api/suggest?*", suggest)
+    page.get_by_role("link", name="Search").click()
+    box, options = page.get_by_role("combobox"), page.locator("#view-search [role=option]")
+
+    # An empty box offers past searches. Typing narrows them and adds songs and artists.
+    box.click()
+    expect(options).to_have_text(["tame songs", "jazz"])
+    box.press_sequentially("ta", delay=40)
+    expect(options.locator("b")).to_have_text(["tame songs", "Taylor", "Tay", "Tango", "Table", "Take Off"])
+    assert len(asked) == 1  # one request per pause, not per letter
+    assert options.first.locator(".typed").text_content() == "ta"
+
+    # Keys: down, enter, escape.
+    box.press("ArrowDown")
+    expect(options.first).to_have_attribute("aria-selected", "true")
+    box.press("Enter")
+    expect(box).to_have_value("tame songs")
+    expect(page.locator("#view-search .rows b")).to_have_text("Result")
+    expect(options).to_have_count(0)
+    box.fill("ta")
+    expect(options).to_have_count(6)
+    box.press("Escape")
+    expect(page.locator("#view-search .suggest")).to_be_hidden()
+
+    # A cover plays its song, the words open its page, an artist opens theirs.
+    box.fill("tan")
+    options.filter(has_text="Tango").locator(".art").click()
+    expect(page.locator("#now b")).to_have_text("Tango")
+    assert page.url.endswith("#search")
+    box.fill("tan")
+    options.filter(has_text="Tango").locator("b").click()
+    expect(page.locator("#view-song h2").first).to_have_text("Tango")
+
+    # Adding to a playlist has the same suggestions.
+    page.goto(page.url.split("#")[0] + "#playlist-p")
+    page.locator("#add-words").fill("take")
+    page.locator("#view-playlist [role=option]", has_text="Take Off").click()
+    expect(page.get_by_role("button", name="Add Result")).to_be_visible()
+    assert page.problems == []

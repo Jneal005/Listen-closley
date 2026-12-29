@@ -63,7 +63,7 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 - **Artists and albums:** press an artist's or album's name anywhere to see their songs, albums, EPs and singles.
 - **Covers play, text opens:** press a cover to play it and what follows, or its title to open its page.
 - **Light and dark:** the button at the top right, on every screen.
-- **Charts:** the 50 most played songs in 24 countries. **Search:** look up songs, artists or albums by name.
+- **Charts:** the 50 most played songs in 24 countries. **Search:** look up songs, artists or albums by name, with suggestions as you type.
 - **Settings:** light or dark, which music service opens first, keep trying, vibration, and adding the app to your home screen.
 
 Details, previews, charts and search come from Apple's free catalogue, which needs no key.

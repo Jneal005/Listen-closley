@@ -160,6 +160,14 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         except CatalogError:
             return fail(503, "catalog", unavailable)
 
+    @app.get("/api/suggest")
+    async def suggest(q: str = Query(min_length=1, max_length=200)):
+        try:
+            found = await catalog.suggest(q)
+        except CatalogError:
+            return fail(503, "catalog", unavailable)
+        return public({**found, "songs": [present(c) for c in found["songs"]]})
+
     @app.get("/api/charts")
     async def charts(country: str = Query("us", pattern="^[a-z]{2}$"), genre: int | None = Query(None, ge=1, le=9999)):
         try:

@@ -135,3 +135,14 @@ def test_the_playlist_list_is_sound():
     for key, mix in main.MIXES.items():
         assert re.fullmatch(r"[\w-]+", key) and mix["name"] and mix["note"]
         assert mix.get("genre") or len(set(mix["artists"])) == len(mix["artists"]) >= 5
+
+
+def test_suggestions_while_typing(make, net):
+    net.replies["itunes.apple.com"] = {"results": [
+        {**ROW, "trackName": "Halo", "artistName": "Beyonc\u00e9 & Jay-Z", "artistId": 5}, {**ROW, "trackName": "Halo", "artistName": "Beyonc\u00e9", "artistId": 5},
+        {**ROW, "trackName": "Halo", "artistName": "Beyonc\u00e9", "artistId": 5}, {**ROW, "trackName": "Beyond", "artistName": "Leon", "artistId": 6}]}
+    c = make()
+    body = c.get("/api/suggest?q=beyonce").json()
+    assert body["artists"] == [{"id": 5, "name": "Beyonc\u00e9"}]
+    assert len(body["songs"]) == 3 and body["songs"][0]["preview_url"]
+    assert c.get("/api/suggest?q=").status_code == 422

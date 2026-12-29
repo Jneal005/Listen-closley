@@ -6,6 +6,7 @@ import asyncio
 import re
 import random
 import time
+import unicodedata
 
 import httpx
 
@@ -19,6 +20,11 @@ UNFIT = re.compile(r"\b(live|karaoke|christmas|interview|commentary|demo|medley)
 KEEP_SECONDS, KEEP_ITEMS = 6 * 3600, 300
 
 
+def plain(text: str) -> str:
+    """Lower case and without accents, for comparing with what someone typed."""
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c)).casefold()
+
+
 class CatalogError(Exception):
     pass
 
@@ -28,13 +34,13 @@ class Catalog:
         self.client = client
         self.saved: dict[str, tuple[float, dict]] = {}
 
-    async def _get(self, url: str, **params) -> dict:
+    async def _get(self, url: str, patient: bool = True, **params) -> dict:
         key = str(httpx.URL(url, params=params))
         hit = self.saved.get(key)
         if hit and time.monotonic() - hit[0] < KEEP_SECONDS:
             return hit[1]
         try:
-            for wait in (0.4, 1.0, 2.0, None):  # Apple now and then refuses one request, then accepts the next
+            for wait in (0.4, 1.0, 2.0, None) if patient else (None,):  # Apple now and then refuses one request, then accepts the next
                 r = await self.client.get(url, params=params, timeout=8, follow_redirects=True)
                 if r.status_code not in (403, 429, 500, 502, 503) or wait is None:
                     break
@@ -51,6 +57,18 @@ class Catalog:
     async def search(self, words: str, limit: int = 25) -> list[Candidate]:
         body = await self._get(ITUNES, term=words, entity="song", limit=limit)
         return [c for c in map(from_itunes, body.get("results", [])) if c]
+
+    async def suggest(self, words: str) -> dict:
+        """Songs and artists for words that are still being typed. One request, the same one a full search makes, so that is then ready."""
+        body = await self._get(ITUNES, patient=False, term=words, entity="song", limit=25)
+        songs = list({(c.title.casefold(), c.artist.casefold()): c for c in reversed([c for c in map(from_itunes, body.get("results", [])) if c])}.values())[::-1]
+        start = re.compile(r"(?:^|\W)" + re.escape(plain(words).strip()))
+        # Names like "A & B" share one of the two artists' numbers, so the shortest name is the right one.
+        artists: dict[int, str] = {}
+        for c in songs:
+            if c.artist_id and start.search(plain(c.artist)) and len(c.artist) < len(artists.get(c.artist_id, c.artist + " ")):
+                artists[c.artist_id] = c.artist
+        return {"songs": songs[:8], "artists": [{"id": i, "name": n} for i, n in artists.items()][:3]}
 
     async def details(self, title: str, artist: str) -> tuple[Candidate | None, list[Candidate]]:
         """The song itself, and other songs by the same artist."""

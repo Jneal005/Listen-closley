@@ -1,6 +1,7 @@
 // Playlists: the wall of them, one playlist's page, and the menu on every song.
 import { $, el, art, playArt, icon, button, backButton, songRow, moreButton, toast, undoable, failed } from "./ui.js";
 import * as store from "./store.js";
+import { suggestBox } from "./suggest.js";
 import { search } from "./api.js";
 import { isLink, songFromLink } from "./links.js";
 import { playSongs, playButtons, queueSong } from "./player.js";
@@ -75,8 +76,10 @@ export function showPlaylist(root, id, { back, openSong }) {
     try { const { songs } = await search(words, "songs"); if (asked === words) { found = songs; drawResults(); } } catch (e) { results.replaceChildren(failed(e, look)); }
   }
   const input = el("input", { type: "search", id: "add-words", placeholder: "Song, artist or YouTube link", "aria-label": "Search for songs to add", maxLength: 500 });
+  const field = suggestBox(input, { country: store.settings.country || "us", skip: isLink,
+    pick: (item) => { words = input.value = item.song ? `${item.text} ${item.song.artist}` : item.text; look(); } });
   const adder = el("section", { className: "part" }, el("h3", {}, "Add songs"),
-    el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); words = input.value.trim(); look(); } } }, input, el("button", { className: "solid" }, "Search")), results);
+    el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); words = input.value.trim(); look(); } } }, field, el("button", { className: "solid" }, "Search")), results);
   const page = el("div");
 
   function draw() {
