@@ -9,7 +9,7 @@ from .test_services import AUDD_HIT
 
 def test_passcode(make, net, clip):
     net.replies["api.audd.io"] = AUDD_HIT
-    c = make(passcode="säfe words", hosted=True)
+    c = make(passcode="säfe words")
     assert c.get("/api/config").json()["locked"] is True
     for headers in ({}, {"X-Passcode": "wrong"}):
         r = c.post("/api/identify?mode=listen", content=clip("clean"), headers={"Content-Type": "audio/wav", **headers})
@@ -20,9 +20,11 @@ def test_passcode(make, net, clip):
     assert r.json()["status"] == "match"
 
 
-def test_hosted_without_a_passcode_stays_shut(make, net, clip):
-    assert send(make(hosted=True), clip("clean")).json()["error"]["code"] == "not_set_up"
-    assert net.sent == []
+def test_no_passcode_needed_by_default(make, net, clip):
+    net.replies["api.audd.io"] = AUDD_HIT
+    c = make()
+    assert c.get("/api/config").json()["locked"] is False
+    assert send(c, clip("clean")).json()["status"] == "match"
 
 
 def test_cap_works_when_the_disk_is_read_only(make, net, clip, tmp_path):
@@ -36,7 +38,7 @@ def test_cap_works_when_the_disk_is_read_only(make, net, clip, tmp_path):
 def test_vercel_settings(monkeypatch):
     monkeypatch.setenv("VERCEL", "1")
     s = load_settings()
-    assert s.hosted and str(s.data_dir).startswith(("/tmp", "\\tmp"))
+    assert str(s.data_dir).startswith(("/tmp", "\\tmp"))
 
 
 def test_starts_without_the_offline_matcher_parts():

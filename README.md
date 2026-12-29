@@ -31,10 +31,11 @@ Restart `start.bat` after changing `.env`.
 ## Put it on Vercel
 
 1. Import the GitHub repository at https://vercel.com/new.
-2. Under Environment Variables add `APP_PASSCODE` with a passcode of your choice (use 12 or more characters). Add any other keys from `.env.example` you use.
-3. Press Deploy. Vercel gives you an https address that works on your phone without `phone.bat`.
+2. Press Deploy. No settings are needed. Keys from `.env.example` can be added later under Environment Variables.
+3. Open the address. Vercel gives you an https address that works on your phone without `phone.bat`.
 
-Without `APP_PASSCODE` the hosted app refuses every lookup. The music folder matcher works only on your PC.
+Anyone with the address can use the app and its daily lookups. To limit that, add `APP_PASSCODE` under Environment Variables and redeploy.
+The music folder matcher works only on your PC.
 The daily cap is approximate there, because Vercel may run several copies of the app, each with its own count.
 
 ## Recognise your own music offline

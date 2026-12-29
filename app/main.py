@@ -54,7 +54,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def config():
         return {
             "name": s.app_name,
-            "locked": bool(s.passcode or s.hosted),
+            "locked": bool(s.passcode),
             "modes": {m: {"ready": bool(chains[m]), "seconds": SECONDS[m]} for m in ("listen", "hum")},
         }
 
@@ -63,11 +63,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         # Requiring audio/wav makes browsers block other websites from calling this.
         if request.headers.get("content-type", "").split(";")[0] != "audio/wav":
             return fail(415, "bad_clip", "Send the recording as audio/wav.")
-        # Checked before the clip is read. A hosted copy without a passcode stays shut,
-        # so strangers can't use up the lookups.
-        if s.hosted and not s.passcode:
-            return fail(503, "not_set_up", "Set APP_PASSCODE in the hosting settings, then redeploy.")
-        if s.passcode:
+        if s.passcode:  # optional; checked before the clip is read
             given = unquote(request.headers.get("x-passcode", ""))
             if not hmac.compare_digest(given.encode(), s.passcode.encode()):
                 await asyncio.sleep(0.5)  # slows down guessing

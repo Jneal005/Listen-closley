@@ -22,7 +22,6 @@ class Settings:
     daily_limit: int = 100
     artwork_lookup: bool = True
     passcode: str = ""
-    hosted: bool = False  # on the public internet, so a passcode is required
     data_dir: Path = ROOT / "data"
 
     @property
@@ -48,7 +47,6 @@ def load_settings() -> Settings:
         daily_limit=int(get("DAILY_LOOKUP_LIMIT") or 100),
         artwork_lookup=get("ARTWORK_LOOKUP", "on").lower() not in ("off", "0", "false", "no"),
         passcode=get("APP_PASSCODE"),
-        hosted=hosted,
         # Vercel only allows writing to its temporary folder.
         data_dir=Path(get("DATA_DIR") or ("/tmp/refrain" if hosted else ROOT / "data")),
     )
