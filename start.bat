@@ -5,7 +5,7 @@ cmd /k ""%~f0" run"
 exit /b
 
 :run
-title Refrain
+title Listen
 cd /d "%~dp0"
 if not exist "app\main.py" goto notextracted
 if not exist "requirements.txt" goto notextracted
@@ -42,8 +42,8 @@ echo PROBLEM: start.bat is on its own, without the rest of the app.
 echo This happens when it is opened from inside the zip file.
 echo.
 echo   1. Close this window and close the zip.
-echo   2. Right-click refrain.zip and choose "Extract Here" or "Extract All".
-echo   3. Open the new "refrain" folder and double-click start.bat there.
+echo   2. Right-click listen.zip and choose "Extract Here" or "Extract All".
+echo   3. Open the new "listen" folder and double-click start.bat there.
 
 :stopped
 echo.

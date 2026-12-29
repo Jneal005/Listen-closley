@@ -34,14 +34,14 @@ css += (HERE / "extra.css").read_text()
 icon = "data:image/svg+xml;base64," + b64((STATIC / "icon.svg").read_bytes())
 
 html = (STATIC / "index.html").read_text()
-html = html.replace("<title>Song finder</title>", """<title>Refrain test page</title>
+html = html.replace("<title>Song finder</title>", """<title>Listen test page</title>
 <meta name="claude:search" content="A song identification test page. Press a large button, the page listens through the microphone for ten seconds and names the song if it is in its list of known songs. Four free sample songs are included and you can add your own files. Bold coral button with sound-level bars.">""")
 html = re.sub(r'<link rel="stylesheet".*\n<script.*\n', lambda _: f"<style>\n{css}\n</style>\n", html)
 html = html.replace("icon.svg", icon)
 html = html.replace('    <section class="history"', (HERE / "known.html").read_text() + '    <section class="history"')
 history = "const history = (() => {\n" + module(STATIC / "history.js") + "\nreturn { all, save, add, remove };\n})();"
 scripts = "\n".join([f"self.WORKLET_URL = URL.createObjectURL(new Blob([{json.dumps((STATIC / 'worklet.js').read_text())}], {{ type: 'text/javascript' }}));",
-                     module(STATIC / "recorder.js"), history, (HERE / "matcher.js").read_text(), (HERE / "api.js").read_text(), module(STATIC / "app.js")])
+                     module(STATIC / "recorder.js"), history, (HERE / "matcher.js").read_text(), (HERE / "api.js").read_text(), module(STATIC / "logo.js"), module(STATIC / "app.js")])
 data = json.dumps(samples).replace("<", "\\u003c")
 html = html.replace("</body>", f'<script type="application/json" id="samples">{data}</script>\n<script type="module">\n{scripts}\n</script>\n</body>')
 (HERE / "index.html").write_text(html)

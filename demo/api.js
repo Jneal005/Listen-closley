@@ -3,14 +3,14 @@ const wording = {
   humOff: "Humming can't run on this test page. It needs the full app and an ACRCloud key.",
   tips: { listen: "This test page only knows the songs in the list. Turn the music up, or add this song's file to the list." },
   mic: {
-    denied: "The microphone isn't available here. If you just allowed it, press Listen again. In the Claude app, open this page in Chrome, Edge or Safari instead.",
+    denied: "The microphone isn't available here. If you just allowed it, press the big button again. In the Claude app, open this page in Chrome, Edge or Safari instead.",
     insecure: "This view can't use the microphone. Open this page in Chrome, Edge or Safari instead.",
   },
 };
 
 const passcode = { get: () => "", set() {} }; // the test page has no server to protect
 let songs = [];
-const loadConfig = async () => ({ name: "Refrain", modes: { listen: { ready: true, seconds: 10 }, hum: { ready: false, seconds: 13 } } });
+const loadConfig = async () => ({ name: "Listen", modes: { listen: { ready: true, seconds: 10 }, hum: { ready: false, seconds: 13 } } });
 
 async function identify(clip) {
   const pcm = new Int16Array((await clip.arrayBuffer()).slice(44));
@@ -109,7 +109,7 @@ document.getElementById("add").addEventListener("change", async (e) => {
     } catch { failed.push(file.name); }
   }
   e.target.value = "";
-  listSongs(failed.length ? `Couldn't read: ${failed.join(", ")}` : "Added. Play it out loud and press Listen.");
+  listSongs(failed.length ? `Couldn't read: ${failed.join(", ")}` : "Added. Play it out loud and press the big button.");
 });
 
 // For when there is no microphone: a sample with noise added, through the same matcher.

@@ -44,4 +44,4 @@ def test_vercel_settings(monkeypatch):
 def test_starts_without_the_offline_matcher_parts():
     code = ("import sys; sys.modules.update(scipy=None, soundfile=None, mutagen=None); import server; print(server.app.title)")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
-    assert out.stdout.strip() == "Refrain", out.stderr
+    assert out.stdout.strip() == "Listen", out.stderr

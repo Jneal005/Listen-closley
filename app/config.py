@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @dataclass(frozen=True)
 class Settings:
-    app_name: str = "Refrain"
+    app_name: str = "Listen"
     listen_services: str = "auto"
     hum_services: str = "auto"
     audd_token: str = "test"
@@ -37,7 +37,7 @@ def load_settings() -> Settings:
 
     hosted = bool(os.getenv("VERCEL"))
     return Settings(
-        app_name=get("APP_NAME") or "Refrain",
+        app_name=get("APP_NAME") or "Listen",
         listen_services=get("LISTEN_SERVICES") or "auto",
         hum_services=get("HUM_SERVICES") or "auto",
         audd_token=get("AUDD_API_TOKEN", "test"),
@@ -48,5 +48,5 @@ def load_settings() -> Settings:
         artwork_lookup=get("ARTWORK_LOOKUP", "on").lower() not in ("off", "0", "false", "no"),
         passcode=get("APP_PASSCODE"),
         # Vercel only allows writing to its temporary folder.
-        data_dir=Path(get("DATA_DIR") or ("/tmp/refrain" if hosted else ROOT / "data")),
+        data_dir=Path(get("DATA_DIR") or ("/tmp/listen" if hosted else ROOT / "data")),
     )

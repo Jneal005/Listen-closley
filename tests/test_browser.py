@@ -59,7 +59,7 @@ def open_page(site):
             page.on("pageerror", lambda e: page.problems.append(str(e)))
             page.on("console", lambda m: page.problems.append(m.text) if m.type == "error" else None)
             page.goto(site)
-            sync_api.expect(page.locator("#name")).to_have_text("Refrain")
+            sync_api.expect(page.locator("#name")).to_have_attribute("aria-label", "Listen")
             return page
         yield go
         for b in browsers:
@@ -133,14 +133,14 @@ def test_cancel_sends_nothing(open_page):
     page.click("#listen")
     sync_api.expect(page.locator("#hint")).to_contain_text("Press again to cancel", timeout=5000)
     page.click("#listen")
-    sync_api.expect(page.locator("#label")).to_have_text("Listen")
+    sync_api.expect(page.locator("#label")).to_have_text("Tap to listen")
     page.wait_for_timeout(500)
     assert calls == []
 
 
 def test_passcode_is_asked_for_before_recording(open_page):
     page = open_page("noisy")
-    page.route("**/api/config", lambda r: r.fulfill(json={"name": "Refrain", "locked": True, "modes": {
+    page.route("**/api/config", lambda r: r.fulfill(json={"name": "Listen", "locked": True, "modes": {
         "listen": {"ready": True, "seconds": 10}, "hum": {"ready": False, "seconds": 13}}}))
     page.reload()
     page.wait_for_load_state("networkidle")

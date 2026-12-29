@@ -6,13 +6,13 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#e9f0ea" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c1b17" media="(prefers-color-scheme: dark)">
-<title>Song finder</title>
+<title>Listen</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
 <body data-mode="listen" data-state="idle">
-<header><img src="icon.svg" alt="" width="28" height="28"><h1 id="name"></h1></header>
+<header><h1 id="name"></h1></header>
 <main>
   <section class="finder" aria-label="Find a song">
     <div class="switch" role="radiogroup" aria-label="What are you doing?">
@@ -21,7 +21,7 @@
     </div>
     <button id="listen" type="button">
       <canvas id="level" aria-hidden="true"></canvas>
-      <strong id="label">Listen</strong>
+      <strong id="label">Tap to listen</strong>
     </button>
     <p id="hint"></p>
   </section>

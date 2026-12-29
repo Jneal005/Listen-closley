@@ -1,4 +1,5 @@
 import { record, MicError } from "./recorder.js";
+import { mountLogo, playLogo, feedLogo } from "./logo.js";
 import * as history from "./history.js";
 import { loadConfig, identify, passcode, wording } from "./api.js";
 
@@ -10,8 +11,8 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 const TEXT = {
-  listen: { label: "Listen", hint: "Play the song near your device, then press the button.", busy: "Finding the song…" },
-  hum: { label: "Hum it", hint: "Hum, sing or whistle the main tune for about 13 seconds.", busy: "Comparing tunes…" },
+  listen: { label: "Tap to listen", hint: "Play the song near your device, then press the button.", busy: "Finding the song…" },
+  hum: { label: "Tap to hum", hint: "Hum, sing or whistle the main tune for about 13 seconds.", busy: "Comparing tunes…" },
 };
 const TIPS = {
   listen: "Move closer to the speaker or turn the music up, then try again.",
@@ -34,7 +35,7 @@ function setState(next) {
     : next === "sending" ? "The microphone is off." : t.hint;
   $("listen").disabled = !ready || next === "sending";
   document.querySelectorAll("[name=mode]").forEach((r) => (r.disabled = next !== "idle"));
-  if (next !== "recording") levels.fill(0);
+  if (next !== "recording") { levels.fill(0); feedLogo(null); }
   draw();
 }
 
@@ -54,6 +55,7 @@ async function start() {
         levels.shift();
         $("label").textContent = String(Math.max(1, Math.ceil(left)));
         draw();
+        feedLogo(levels);
       },
     });
     if (!clip) return;
@@ -134,6 +136,7 @@ function keep(song, from) {
 }
 
 function showMatch({ candidates, mode: from }) {
+  setTimeout(playLogo, 50); // after the button is back at rest
   if (from === "listen") { show(songCard(candidates[0])); keep(candidates[0], from); }
   else showGuesses(candidates);
 }
@@ -182,7 +185,7 @@ function askPasscode(problem) {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     passcode.set(input.value.trim());
-    show(el("h2", { textContent: "Passcode saved" }), el("p", { textContent: "Press Listen when the music is playing." }));
+    show(el("h2", { textContent: "Passcode saved" }), el("p", { textContent: "Press the big button when the music is playing." }));
   });
   show(form);
   input.focus();
@@ -237,7 +240,8 @@ showHistory();
 setState("idle");
 try {
   config = await loadConfig();
-  document.title = $("name").textContent = config.name;
+  document.title = config.name;
+  mountLogo($("name"), config.name);
   if (state === "idle") setState("idle");
 } catch {
   showProblem("Couldn't reach the server. Check that it's running, then reload the page.");

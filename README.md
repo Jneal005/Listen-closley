@@ -1,12 +1,12 @@
-# Refrain
+# Listen
 
-Names the song playing nearby, or guesses the tune you hum. "Refrain" is a placeholder: change `APP_NAME` in `.env`.
+Names the song playing nearby, or guesses the tune you hum. To rename it, change `APP_NAME` in `.env`; the animated logo follows.
 
 ## Run it on Windows
 
 1. Install [Python](https://www.python.org/downloads/) 3.11 or newer if you don't have it.
 2. Extract the zip first (right-click it, then "Extract Here" or "Extract All"). It can't run from inside the zip.
-3. Open the `refrain` folder and double-click `start.bat`. The first run sets everything up, then opens http://localhost:8000.
+3. Open the app's folder and double-click `start.bat`. The first run sets everything up, then opens http://localhost:8000.
 
 ## Use it on your phone
 

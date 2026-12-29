@@ -19,9 +19,20 @@ button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 #result:focus { outline: none; }
 header { display: flex; align-items: center; gap: .6rem; }
-h1 { font-size: 1.25rem; font-weight: 700; }
+h1 { display: flex; font-size: clamp(3rem, 14vw, 4rem); font-weight: 700; line-height: 1; letter-spacing: -.02em; min-height: 1em; padding-top: .08em; cursor: pointer; user-select: none; -webkit-user-select: none; }
+h1 span { position: relative; display: block; }
+h1 span::before { content: attr(data-ch); visibility: hidden; }
+h1 span > i { position: absolute; inset: 0; text-align: center; font-style: normal; white-space: nowrap; transform-origin: 50% 82%; transition: font-weight .09s linear, transform .09s linear; }
+h1 b { position: absolute; left: calc(50% - .1em); top: .03em; width: .2em; height: .2em; border-radius: 50%; background: var(--accent); }
+[data-state=sending] h1 span > i { animation: ripple 1s ease-in-out infinite; }
+[data-state=sending] h1 span:nth-child(2) > i { animation-delay: .1s; }
+[data-state=sending] h1 span:nth-child(3) > i { animation-delay: .2s; }
+[data-state=sending] h1 span:nth-child(4) > i { animation-delay: .3s; }
+[data-state=sending] h1 span:nth-child(5) > i { animation-delay: .4s; }
+[data-state=sending] h1 span:nth-child(n+6) > i { animation-delay: .5s; }
+@keyframes ripple { 50% { font-weight: 250; transform: scaleY(.86); } }
 h2 { font-size: 1.05rem; font-weight: 650; }
-main { display: grid; gap: 2rem; margin-top: 1.5rem; }
+main { display: grid; gap: 2rem; margin-top: 1.25rem; }
 .finder { display: flex; flex-direction: column; align-items: center; gap: 1.25rem; }
 
 .switch { display: flex; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
@@ -84,8 +95,8 @@ main { display: grid; gap: 2rem; margin-top: 1.5rem; }
 #toast button { background: none; border: 0; padding: .5rem; font-weight: 700; color: inherit; text-decoration: underline; }
 
 @media (min-width: 52rem) {
-  main { grid-template-columns: 1fr 1fr; gap: 4rem; margin-top: 4rem; }
+  main { grid-template-columns: 1fr 1fr; gap: 4rem; margin-top: 2.5rem; }
   .finder { position: sticky; top: 3rem; align-self: start; }
   #listen { width: 20rem; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, h1 span > i { transition: none !important; animation: none !important; } }
