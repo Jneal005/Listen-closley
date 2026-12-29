@@ -1,0 +1,14 @@
+# Used by Vercel. On your PC, start.bat installs requirements.txt, which adds the offline matcher.
+[project]
+name = "refrain"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+    "numpy>=1.26",
+]
+
+[tool.vercel]
+entrypoint = "server:app"

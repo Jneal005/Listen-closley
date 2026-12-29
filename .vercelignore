@@ -1,0 +1,6 @@
+tests
+demo
+data
+*.bat
+.env
+.venv

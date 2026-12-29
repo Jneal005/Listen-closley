@@ -1,0 +1,12 @@
+.known { display: grid; gap: .6rem; }
+.known ul { list-style: none; padding: 0; }
+.known li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-top: 1px solid var(--line); padding: .3rem 0; }
+.known li > span { min-width: 0; }
+.known b, .known li .soft { display: block; overflow-wrap: anywhere; }
+.known b { font-weight: 650; }
+.known .quiet { min-height: 44px; }
+.known .row { flex-wrap: wrap; gap: .5rem; }
+#known-note:empty { display: none; }
+.add { position: relative; margin: 0; cursor: pointer; }
+.add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.add:focus-within { outline: 3px solid var(--ink); outline-offset: 3px; }
