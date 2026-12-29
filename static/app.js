@@ -1,10 +1,12 @@
 import { record, MicError } from "./recorder.js";
 import { mountLogo, playLogo, feedLogo } from "./logo.js";
-import { $, el, button, icon, shelf, toast } from "./ui.js";
+import { $, el, button, icon, shelf, songRow, toast } from "./ui.js";
 import * as store from "./store.js";
-import { loadConfig, identify, passcode } from "./api.js";
+import { loadConfig, identify, passcode, topSongs } from "./api.js";
 import { showSong, stopPreview, key } from "./song.js";
-import { showLibrary, showCharts, showSearch, showSettings, applyTheme } from "./views.js";
+import { showLibrary, showCharts, showSearch, showSettings, chartCountry } from "./views.js";
+import { showDiscover } from "./discover.js";
+import { showArtist, showAlbum } from "./catalog.js";
 
 const TEXT = {
   listen: { label: "Tap to listen", hint: "Play the song near your device, then press the button.", busy: "Finding the song…" },
@@ -22,35 +24,82 @@ const levels = new Array(17).fill(0);
 
 // ---- moving between screens ----
 
-const VIEWS = { listen: "Listen", library: "Library", charts: "Charts", search: "Search", settings: "Settings" };
+const VIEWS = { listen: "Listen", discover: "Discover", library: "Library", charts: "Charts", search: "Search", settings: "Settings" };
 $("nav").append(...Object.entries(VIEWS).map(([id, name]) => el("a", { href: `#${id}` }, icon(id), name)));
 
+// Screens opened from others: #song, #artist-123, #album-456.
+const links = {
+  openSong: (song) => visit("#song", { song }),
+  openArtist: (who) => visit(who.id ? `#artist-${who.id}` : "#artist", { artist: who }),
+  openAlbum: ({ id }) => visit(`#album-${id}`, {}),
+  back: () => history.back(),
+};
+const { openSong } = links;
+
+function visit(hash, data) {
+  history.replaceState({ ...history.state, y: scrollY }, ""); // so Back returns to the same place
+  history.pushState({ ...data, inside: true }, "", hash);
+  go();
+}
+
 function go() {
-  const song = history.state?.song;
-  let view = location.hash.slice(1);
-  if (!(view in VIEWS) && !(view === "song" && song)) view = "listen";
+  const here = history.state ?? {}, [, name, id] = location.hash.match(/^#([a-z]+)(?:-(\d+))?$/) ?? [];
+  const who = id ? { id } : here.artist;
+  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || (name === "album" && id) ? name : "listen";
   stopPreview();
   document.body.dataset.view = view;
-  for (const id of [...Object.keys(VIEWS), "song"]) $(`view-${id}`).hidden = id !== view;
+  for (const part of [...Object.keys(VIEWS), "song", "artist", "album"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-  if (view === "listen") { showLatest(); draw(); }
-  if (view === "library") showLibrary($("view-library"), openSong);
-  if (view === "charts") showCharts($("view-charts"), openSong);
-  if (view === "search") showSearch($("view-search"), openSong, history.state?.q);
-  if (view === "settings") showSettings($("view-settings"));
-  if (view === "song") {
-    $("view-song").dataset.song = key(song);
-    showSong($("view-song"), song, { open: openSong, back: () => history.back(), searchFor: (q) => { history.pushState({ q }, "", "#search"); go(); } });
-  }
+  const root = $(`view-${view}`), back = here.inside ? links.back : () => { location.hash = "#listen"; };
+  if (view === "listen") { showLatest(); showPopular(); draw(); }
+  if (view === "discover") showDiscover(root, links, chartCountry());
+  if (view === "library") showLibrary(root, openSong);
+  if (view === "charts") showCharts(root, openSong);
+  if (view === "search") showSearch(root, links, here.q);
+  if (view === "settings") showSettings(root);
+  if (view === "artist") showArtist(root, who, { ...links, back });
+  if (view === "album") showAlbum(root, id, { ...links, back });
+  if (view === "song") { root.dataset.song = key(here.song); showSong(root, here.song, { ...links, open: openSong, back }); }
   scrollTo(0, 0);
+  if (here.y) returnTo(here.y, performance.now() + 2500);
 }
-function openSong(song) { history.pushState({ song }, "", "#song"); go(); }
+// Lists load a moment later, so wait until the page is tall enough.
+function returnTo(y, until) {
+  const at = location.href;
+  const step = () => {
+    if (location.href !== at || scrollY > 0) return;
+    if (document.documentElement.scrollHeight - innerHeight >= y) scrollTo(0, y);
+    else if (performance.now() < until) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+history.scrollRestoration = "manual";
 addEventListener("popstate", go);
 
 function showLatest() {
   const list = store.all().slice(0, 12).map((e) => e.song);
   $("latest").replaceChildren(list.length ? shelf("Latest finds", list, openSong) : "");
 }
+async function showPopular() {
+  try {
+    const { songs } = await topSongs(chartCountry());
+    if (songs.length) $("popular").replaceChildren(el("div", { className: "row" }, el("h2", {}, "Popular now"), el("a", { href: "#charts", className: "quiet" }, "See the chart")),
+      el("ol", { className: "rows" }, songs.slice(0, 8).map((s, i) => songRow(s, openSong, { rank: i + 1 }))));
+  } catch { /* the listen screen works without it */ }
+}
+
+function drawThemeButton() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  $("theme").replaceChildren(icon(dark ? "sun" : "moon"), el("span", {}, dark ? "Light" : "Dark"));
+  $("theme").setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+}
+$("theme").addEventListener("click", () => {
+  store.set("theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  self.applyTheme();
+  if (document.body.dataset.view === "settings") showSettings($("view-settings"));
+});
+addEventListener("themechange", drawThemeButton);
+drawThemeButton();
 
 // ---- finding a song ----
 
@@ -220,7 +269,6 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("resize", draw);
 document.querySelector("[name=mode][value=listen]").checked = true;
-applyTheme();
 setState("idle");
 go();
 try {

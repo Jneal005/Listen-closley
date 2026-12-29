@@ -16,6 +16,7 @@ export const button = (text, click, className = "solid") => el("button", { type:
 
 const PATHS = {
   listen: "M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4",
+  discover: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M15.500 8.500l-2 5-5 2 2-5Z",
   library: "M5 4v16M10 4v16M15 4.5l4.500 15",
   charts: "M5 20v-6M12 20V4M19 20v-10",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.200 16.200 21 21",
@@ -23,6 +24,8 @@ const PATHS = {
   heart: "M12 20C5 15 3 12 3 8.500A4.500 4.500 0 0 1 12 7a4.500 4.500 0 0 1 9 1.500C21 12 19 15 12 20Z",
   share: "M12 15V3M8 6.500 12 3l4 3.500M5 12v8h14v-8",
   trash: "M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13",
+  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400",
+  moon: "M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500Z",
   back: "M15 5l-7 7 7 7",
   play: "M8 5l11 7-11 7Z", stop: "M7 7h10v10H7Z",
 };
@@ -53,6 +56,15 @@ export function songRow(song, open, { rank, note, extra } = {}) {
       el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, [song.artist, note].filter(Boolean).join(", ")))),
     extra);
 }
+
+// A wall of album covers.
+export const albumGrid = (albums, open, withArtist) => el("ul", { className: "covers" }, albums.map((a) => el("li", {},
+  el("button", { type: "button", on: { click: () => open(a) } }, art(a), el("b", {}, a.title),
+    el("span", { className: "soft" }, [withArtist && a.artist, a.year].filter(Boolean).join(", "))))));
+
+export const failed = (e, retry) => el("div", { className: "panel" },
+  el("p", {}, e.name === "TimeoutError" || e instanceof TypeError ? "Couldn't reach the server. Check your connection." : e.message), button("Try again", retry));
+export const backButton = (back) => el("button", { type: "button", className: "back", on: { click: back } }, icon("back"), "Back");
 
 let toastTimer;
 export function toast(message, ...extra) {

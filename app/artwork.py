@@ -64,5 +64,6 @@ def present(c: Candidate) -> dict:
         "title": c.title, "artist": c.artist, "album": c.album, "year": c.year,
         "art_url": https(c.art_url), "score": c.score, "genre": c.genre, "seconds": c.seconds,
         "preview_url": https(c.preview_url), "heard_at": c.heard_at,
+        "artist_id": c.artist_id, "album_id": c.album_id, "track": c.track,
         "links": {k: {"url": https(c.links.get(k)) or v, "direct": bool(https(c.links.get(k)))} for k, v in search.items()},
     }

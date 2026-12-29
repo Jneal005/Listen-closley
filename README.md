@@ -49,7 +49,11 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 - **Listen:** one big button. Finds a playing song, or guesses a hummed one once ACRCloud is set up.
 - **Song page:** cover, 30-second preview, album, year, genre, length, links to Spotify, YouTube and Apple Music, sharing, and more by the artist.
 - **Library:** every song you find, with favorites, search, sorting and a downloadable list.
-- **Charts:** the 50 most played songs in 24 countries. **Search:** look a song up by name.
+- **Discover:** suggestions from the songs you like, find and preview (a like counts most). They come from the same artists and
+  the charts of the same styles. With none yet, it shows popular picks. The choosing happens in your browser.
+- **Artists and albums:** press an artist's or album's name anywhere to see their songs, albums, EPs and singles.
+- **Light and dark:** the button at the top right, on every screen.
+- **Charts:** the 50 most played songs in 24 countries. **Search:** look up songs, artists or albums by name.
 - **Settings:** light or dark, which music service opens first, keep trying, vibration, and adding the app to your home screen.
 
 Details, previews, charts and search come from Apple's free catalogue, which needs no key.
@@ -72,5 +76,5 @@ Apple's catalogue, but never audio.
 
 - `app/recognizers/base.py` is the interface. Each service is one file beside it, listed in `__init__.py`.
 - `app/main.py` receives the clip and tries the services in order.
-- `app/catalog.py` gets song details, charts and search results.
+- `app/catalog.py` gets song details, artists, albums, charts and search results. `static/discover.js` chooses the suggestions.
 - `static/` is the page: `app.js` runs the listen screen, `song.js` the song page, `views.js` the other screens, `store.js` saves, `recorder.js` records, `logo.js` animates the name.

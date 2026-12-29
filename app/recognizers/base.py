@@ -19,6 +19,9 @@ class Candidate:
     genre: str | None = None
     seconds: int | None = None
     preview_url: str | None = None
+    artist_id: int | None = None  # Apple catalogue numbers, for artist and album pages
+    album_id: int | None = None
+    track: int | None = None
     heard_at: str | None = None  # how far into the song the clip was, such as "01:23"
 
 

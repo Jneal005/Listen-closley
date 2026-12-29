@@ -18,6 +18,14 @@ export function add(song, mode, fav = false) {
 export function change(song, edit) { save(all().map((e) => (same(e.song, song) ? { ...e, ...edit(e) } : e))); }
 export function remove(song) { save(all().filter((e) => !same(e.song, song))); }
 
+// ---- songs whose preview was played, used only for suggestions ----
+export const played = () => { const list = read("played-songs", []); return Array.isArray(list) ? list : []; };
+export function addPlayed(song) {
+  const old = played().find((e) => same(e.song, song)), { title, artist, artist_id, genre } = song;
+  write("played-songs", [{ at: Date.now(), times: (old?.times ?? 0) + 1, song: { title, artist, artist_id, genre } }, ...played().filter((e) => !same(e.song, song))].slice(0, 100));
+}
+export const forgetPlayed = () => write("played-songs", []);
+
 // ---- settings ----
 const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "" };
 export const settings = { ...DEFAULTS, ...read("settings", {}) };

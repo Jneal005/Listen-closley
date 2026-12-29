@@ -14,8 +14,10 @@ async function get(path, params) {
 }
 export const loadConfig = () => get("/api/config");
 export const songDetails = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
-export const searchSongs = (q) => get("/api/search", { q });
-export const topSongs = (country) => get("/api/charts", { country });
+export const search = (q, kind) => get("/api/search", { q, kind });
+export const artistPage = (who) => get("/api/artist", who); // { id } or { name }
+export const albumPage = (id) => get("/api/album", { id });
+export const topSongs = (country, genre) => get("/api/charts", genre ? { country, genre } : { country });
 
 export async function identify(clip, mode) {
   const res = await fetch(`/api/identify?mode=${mode}`, {

@@ -1,5 +1,5 @@
 // The full page for one song.
-import { el, button, icon, art, shelf, toast, undoable } from "./ui.js";
+import { el, icon, backButton, art, shelf, toast, undoable } from "./ui.js";
 import * as store from "./store.js";
 import { songDetails } from "./api.js";
 
@@ -9,13 +9,13 @@ export const stopPreview = () => player.pause();
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-export function showSong(root, song, { open, back, searchFor }) {
+export function showSong(root, song, { open, back, openArtist, openAlbum }) {
   const draw = (more = [], loading = false) => {
     const entry = store.find(song), first = store.settings.service in SERVICES ? store.settings.service : "spotify";
     const link = (key, main) => el("a", { href: song.links[key].url, target: "_blank", rel: "noopener noreferrer", className: main ? "solid" : "outline" },
       `${song.links[key].direct ? "Open in" : "Search"} ${SERVICES[key]}`);
     const web = (text, url) => el("a", { href: url + encodeURIComponent(`${song.title} ${song.artist}`), target: "_blank", rel: "noopener noreferrer" }, text);
-    const facts = [["Album", song.album], ["Released", song.year], ["Genre", song.genre], ["Length", song.seconds && clock(song.seconds)],
+    const facts = [["Album", song.album && song.album_id ? el("button", { type: "button", className: "textlink", on: { click: () => openAlbum({ id: song.album_id }) } }, song.album) : song.album], ["Released", song.year], ["Genre", song.genre], ["Length", song.seconds && clock(song.seconds)],
       ["Clip matched at", song.heard_at], ["Times found", entry?.times > 1 && String(entry.times)]].filter(([, v]) => v);
 
     const fav = el("button", { type: "button", className: "round", "aria-pressed": String(!!entry?.fav), "aria-label": "Favorite", on: { click: () => {
@@ -31,12 +31,12 @@ export function showSong(root, song, { open, back, searchFor }) {
     } } }, icon("trash"));
 
     root.replaceChildren(
-      el("button", { type: "button", className: "back", on: { click: back } }, icon("back"), "Back"),
+      backButton(back),
       el("article", { className: "songpage" },
         el("div", { className: "cover" }, art(song)),
         el("div", { className: "about" },
           el("h2", { tabIndex: -1 }, song.title),
-          el("button", { type: "button", className: "artist", "aria-label": `Search for ${song.artist}`, on: { click: () => searchFor(song.artist) } }, song.artist),
+          el("button", { type: "button", className: "artist", "aria-label": `${song.artist}, see artist`, on: { click: () => openArtist(song.artist_id ? { id: song.artist_id } : { name: song.artist }) } }, song.artist, el("small", {}, "See artist")),
           el("div", { className: "tools" }, fav, share, del),
           song.preview_url ? preview(song) : loading ? el("p", { className: "soft" }, "Loading details…") : null,
           el("div", { className: "links" }, link(first, true), Object.keys(SERVICES).filter((k) => k !== first).map((k) => link(k))),
@@ -77,6 +77,7 @@ function preview(song) {
   const b = el("button", { type: "button", className: "preview", on: { click: () => {
     if (mine() && !player.paused) return player.pause();
     player.src = song.preview_url;
+    store.addPlayed(song);
     player.play().catch((e) => { if (e.name !== "AbortError") toast("The preview couldn't be played."); });
   } } }, face, label, bars);
   player.onplay = player.onpause = player.onended = player.ontimeupdate = paint;

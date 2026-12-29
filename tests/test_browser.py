@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
@@ -26,6 +27,8 @@ def site(data_dir):
     net = Net()
     net.replies["acr.example"] = hums(0.88, 0.71, 0.64)
     net.replies["itunes.apple.com"] = {"results": []}
+    net.replies["rss.marketingtools.apple.com"] = {"feed": {"results": [
+        {"name": "Hey", "artistName": "Ann", "url": "https://music.apple.com/1"}] * 50}}
     app = create_app(
         Settings(data_dir=data_dir, listen_services="local", acr_host="acr.example", acr_key="k", acr_secret="s"),
         httpx.AsyncClient(transport=httpx.MockTransport(net.handle)))
@@ -171,28 +174,124 @@ ROW = {"wrapperType": "track", "kind": "song", "trackName": "Hey", "artistName":
        "primaryGenreName": "Pop", "trackTimeMillis": 201400}
 
 
-def test_charts_search_and_song_page(open_page, site):
-    site.net.replies["itunes.apple.com"] = {"results": [ROW, {**ROW, "trackName": "You"}]}
-    site.net.replies["rss.marketingtools.apple.com"] = {"feed": {"results": [
-        {"name": "Hey", "artistName": "Ann", "url": "https://music.apple.com/1"}] * 3}}
+def test_getting_around(open_page, site):
+    from .test_catalog import ARTIST, collection
+    site.net.replies["itunes.apple.com"] = {"results": [ARTIST, collection(1, "First", "1999"), collection(2, "Last - Single", "2020"),
+                                                        {**ROW, "collectionId": 1, "collectionName": "First"}, {**ROW, "trackName": "You", "collectionId": 1, "collectionName": "First"}]}
     page = open_page(phone=False)
-    page.get_by_role("link", name="Charts").click()
-    sync_api.expect(page.locator("#view-charts .rows li")).to_have_count(3)
-    page.locator("#view-charts .open").first.click()
-    sync_api.expect(page.locator("#view-song dl")).to_contain_text("3:21")
-    sync_api.expect(page.locator("#view-song .shelf li")).to_have_count(1)
-    sync_api.expect(page.get_by_role("link", name="Open in Apple Music")).to_be_visible()
-    page.get_by_role("button", name="Search for Ann").click()
-    sync_api.expect(page.locator("#view-search .rows li")).to_have_count(2)
-    page.go_back()
-    sync_api.expect(page.locator("#view-song .about h2")).to_have_text("Hey")
-    page.get_by_role("link", name="Settings").click()
-    page.get_by_label("Open songs in").select_option("apple_music")
-    page.get_by_label("Appearance").select_option("dark")
-    assert page.evaluate("getComputedStyle(document.documentElement).backgroundColor") == "rgb(12, 27, 23)"
-    page.go_back()
-    sync_api.expect(page.locator("#view-song .links .solid")).to_have_text("Open in Apple Music")
+    expect = sync_api.expect
+    expect(page.locator("#popular li")).to_have_count(8)
+    page.get_by_role("link", name="Charts", exact=True).click()
+    row = page.locator("#view-charts .open").nth(14)
+    expect(page.locator("#view-charts .rows li")).to_have_count(50)
+    row.scroll_into_view_if_needed()
+    row.click()
+    expect(page.locator("#view-song dl")).to_contain_text("3:21")
+    expect(page.locator("#view-song .shelf li")).to_have_count(1)
+
+    page.get_by_role("button", name="Ann, see artist").click()
+    expect(page.locator("#view-artist h2")).to_have_text("Ann")
+    assert page.url.endswith("#artist-7")
+    page.reload()  # artist pages have their own address
+    page.get_by_role("button", name="First").click()
+    expect(page.locator("#view-album h2")).to_have_text("First")
+    expect(page.locator("#view-album .tracks li")).to_have_count(2)
+    page.locator("#view-album .tracks .open").last.click()
+    expect(page.locator("#view-song .about h2")).to_have_text("You")
+    page.get_by_role("button", name="First").click()  # the album name on the song page
+    expect(page.locator("#view-album h2")).to_have_text("First")
+
+    page.get_by_role("link", name="Search").click()
+    page.get_by_label("Song, artist or album").fill("ann")
+    page.get_by_role("button", name="Search").click()
+    expect(page.locator("#view-search .rows li")).to_have_count(2)
+    page.get_by_role("radio", name="Albums").check()
+    expect(page.locator("#view-search .covers li")).to_have_count(2)
+    page.get_by_role("radio", name="Artists").check()
+    page.locator("#view-search .open").click()
+    expect(page.locator("#view-artist h2")).to_have_text("Ann")
     assert page.problems == []
+
+
+def test_discover(open_page):
+    """Suggestions follow likes, then plays; with neither, popular picks."""
+    page = open_page()
+    asked = []
+
+    def song(title, artist, genre):
+        links = {k: {"url": "https://x.example", "direct": False} for k in ("spotify", "youtube", "apple_music")}
+        return {"title": title, "artist": artist, "genre": genre, "links": links, "preview_url": "https://audio-ssl.itunes.apple.com/p.m4a"}
+
+    def charts(route):
+        genre = parse_qs(urlparse(route.request.url).query).get("genre", ["all"])[0]
+        asked.append(genre)
+        route.fulfill(json={"songs": [song(f"{genre}-{i}", f"Artist {i}", "x") for i in range(20)]})
+
+    def artist(route):
+        name = parse_qs(urlparse(route.request.url).query)["name"][0]
+        route.fulfill(json={"id": 7, "name": name, "genre": "Country", "songs": [song(f"{name} {i}", name, "Country") for i in range(9)],
+                            "albums": [{"id": 1, "title": "Newest", "artist": name, "year": "2020", "date": "2020"}]})
+
+    page.route("**/api/charts?*", charts)
+    page.route("**/api/artist?*", artist)
+    page.route("**/api/song?*", lambda r: r.fulfill(json={"song": None, "more": []}))
+    page.route("https://audio-ssl.itunes.apple.com/*", lambda r: r.abort())
+    expect = sync_api.expect
+    view = page.locator("#view-discover")
+    page.get_by_role("link", name="Discover").click()
+    expect(view.get_by_role("heading", name="Popular right now")).to_be_visible()
+    expect(view).not_to_contain_text("Because you")
+
+    # Playing a preview is enough to change it.
+    page.evaluate("s => history.pushState({song: s, inside: true}, '', '#song')", song("Ride", "Rae", "K-Pop"))
+    page.evaluate("dispatchEvent(new PopStateEvent('popstate'))")
+    page.get_by_role("button", name="Play preview").click()
+    page.go_back()
+    expect(view.get_by_role("heading", name="Because you listened to Rae")).to_be_visible()
+    expect(view.get_by_role("heading", name="Popular in K-Pop")).to_be_visible()
+
+    # A like counts for more, and songs already in the library aren't suggested.
+    page.evaluate("s => localStorage.setItem('found-songs', JSON.stringify([{id: '1', at: 1, mode: 'saved', fav: true, times: 1, song: s}]))", song("Bo 0", "Bo", "Country"))
+    page.reload()
+    expect(view.locator(".shelf h2").first).to_have_text("Because you liked Bo")
+    expect(view.get_by_role("heading", name="Picked for you")).to_be_visible()
+    expect(view.get_by_role("heading", name="Latest from your artists")).to_be_visible()
+    assert view.get_by_text("Bo 0", exact=True).count() == 0
+    titles = view.locator(".rows b, .shelf b").all_inner_texts()
+    assert len(titles) == len(set(titles))
+    assert "6" in asked and "51" in asked
+
+    view.get_by_role("button", name="Jazz").click()
+    expect(view.locator(".chips + div li")).to_have_count(20)
+    page.get_by_role("link", name="Settings").click()
+    page.get_by_role("button", name="Forget played previews").click()
+    expect(page.get_by_role("button", name="Forget played previews")).to_have_count(0)
+
+
+def test_light_and_dark(open_page):
+    page = open_page()
+    ground = lambda: page.evaluate("getComputedStyle(document.documentElement).backgroundColor")
+    assert ground() == "rgb(233, 240, 234)"
+    page.get_by_role("button", name="Switch to dark mode").click()
+    assert ground() == "rgb(12, 27, 23)"
+    page.reload()
+    assert ground() == "rgb(12, 27, 23)"
+    page.get_by_role("link", name="Settings").click()
+    page.get_by_role("button", name="Switch to light mode").click()
+    sync_api.expect(page.get_by_label("Appearance")).to_have_value("light")
+    page.get_by_label("Open songs in").select_option("apple_music")
+    assert ground() == "rgb(233, 240, 234)"
+
+
+def test_uses_the_whole_laptop_screen(open_page):
+    page = open_page(phone=False)
+    for width, height in ((1280, 620), (1440, 780), (1920, 960)):
+        page.set_viewport_size({"width": width, "height": height})
+        box = page.locator("main").bounding_box()
+        assert box["width"] > width * 0.9
+        button = page.locator("#listen-button").bounding_box()
+        assert button["y"] + button["height"] < height
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
 
 
 def test_lost_connection_keeps_the_clip(open_page):

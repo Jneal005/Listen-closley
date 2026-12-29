@@ -42,3 +42,66 @@ def test_a_refused_request_is_tried_again(make, net, monkeypatch):
     codes = iter([403, 200])
     monkeypatch.setattr(net, "handle", lambda request: httpx.Response(next(codes), json={"results": [ROW]}))
     assert len(make().get("/api/search?q=hey").json()["songs"]) == 1
+
+
+def collection(number, name, date, **more):
+    return {"wrapperType": "collection", "collectionId": number, "collectionName": name, "artistName": "Ann", "artistId": 7,
+            "releaseDate": date, "trackCount": 9, "collectionViewUrl": "https://music.apple.com/a", **more}
+
+
+ARTIST = {"wrapperType": "artist", "artistId": 7, "artistName": "Ann", "primaryGenreName": "Pop"}
+
+
+def test_artist_page(make, net):
+    net.replies["itunes.apple.com"] = {"results": [
+        ARTIST, collection(1, "Old", "1999"), collection(2, "New", "2020"), collection(3, "One - Single", "2010"), collection(4, "Few - EP", "2011"),
+        collection(5, "New", "2020"), ROW, ROW]}
+    c = make()
+    for query in ("id=7", "name=ann", "name=Ann%20%26%20Bob"):
+        r = c.get(f"/api/artist?{query}").json()
+        assert r["name"] == "Ann" and [s["title"] for s in r["songs"]] == ["Hey"]
+        assert [(a["title"], a["kind"]) for a in r["albums"]] == [("New", "album"), ("Few", "ep"), ("One", "single"), ("Old", "album")]
+    assert c.get("/api/artist?name=Nobody").status_code == 404
+    assert c.get("/api/artist").status_code == 404
+
+
+def test_album_page(make, net):
+    net.replies["itunes.apple.com"] = {"results": [collection(1, "Old", "1999"), {**ROW, "trackNumber": 1, "collectionId": 1}]}
+    r = make().get("/api/album?id=1").json()
+    assert r["title"] == "Old" and r["artist_id"] == 7
+    assert (r["songs"][0]["title"], r["songs"][0]["album_id"], r["songs"][0]["track"]) == ("Hey", 1, 1)
+
+
+def test_search_kinds(make, net):
+    net.replies["itunes.apple.com"] = {"results": [ARTIST, collection(1, "Old", "1999"), ROW]}
+    c = make()
+    assert c.get("/api/search?q=a&kind=artists").json()["artists"][0]["name"] == "Ann"
+    assert c.get("/api/search?q=a&kind=albums").json()["albums"][0]["title"] == "Old"
+    assert c.get("/api/search?q=a&kind=nope").status_code == 422
+
+
+def test_album_search_keeps_the_best_match_first(make, net):
+    net.replies["itunes.apple.com"] = {"results": [collection(1, "Best", "1999"), collection(2, "Newer", "2020")]}
+    assert [a["title"] for a in make().get("/api/search?q=best&kind=albums").json()["albums"]] == ["Best", "Newer"]
+
+
+def entry(title, artist="Ann", genre="Country", number=7):
+    return {"im:name": {"label": title}, "im:artist": {"label": artist, "attributes": {"href": f"https://music.apple.com/us/artist/a1/{number}?uo=2"}},
+            "im:image": [{"label": "https://i.example/a/55x55bb.png"}, {"label": "https://i.example/a/170x170bb.png"}],
+            "im:collection": {"im:name": {"label": "Alb"}, "link": {"attributes": {"href": "https://music.apple.com/us/album/2-many/12?uo=2"}}},
+            "link": [{"attributes": {"rel": "alternate", "href": "https://music.apple.com/1"}}, {"attributes": {"rel": "enclosure", "href": "https://audio-ssl.itunes.apple.com/p.m4a"}}],
+            "category": {"attributes": {"label": genre}}, "im:releaseDate": {"label": "2025-10-17"}}
+
+
+def test_style_charts(make, net):
+    net.replies["itunes.apple.com"] = {"feed": {"entry": [entry("One"), entry("Snow", genre="Holiday"), entry("One"), entry("Two")]}}
+    c = make()
+    songs = c.get("/api/charts?genre=6").json()["songs"]
+    assert [s["title"] for s in songs] == ["One", "Two"]
+    s = songs[0]
+    assert (s["artist_id"], s["album_id"], s["year"], s["genre"]) == (7, 12, "2025", "Country")
+    assert s["art_url"].endswith("600x600bb.png") and s["preview_url"].endswith("p.m4a")
+    net.replies["itunes.apple.com"] = {"feed": {"entry": entry("Only")}}
+    assert len(c.get("/api/charts?genre=14").json()["songs"]) == 1
+    net.replies["itunes.apple.com"] = {"feed": {}}
+    assert c.get("/api/charts?genre=2").json()["songs"] == []

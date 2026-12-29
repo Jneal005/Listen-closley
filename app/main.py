@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+from typing import Literal
 from contextlib import asynccontextmanager
 from urllib.parse import unquote
 
@@ -120,17 +121,43 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             return fail(503, "catalog", unavailable)
         return public({"song": present(found) if found else None, "more": [present(c) for c in more]})
 
-    @app.get("/api/search")
-    async def search(q: str = Query(min_length=1, max_length=200)):
+    @app.get("/api/artist")
+    async def artist(number: int | None = Query(None, alias="id", ge=1), name: str = Query("", max_length=200)):
         try:
+            number = number or (await catalog.artist_id(name) if name else None)
+            found = await catalog.artist(number) if number else None
+        except CatalogError:
+            return fail(503, "catalog", unavailable)
+        if not found:
+            return fail(404, "not_found", "This artist isn't in Apple's music catalogue.")
+        return public({**found, "songs": [present(c) for c in found["songs"]]})
+
+    @app.get("/api/album")
+    async def album(number: int = Query(alias="id", ge=1)):
+        try:
+            found = await catalog.album(number)
+        except CatalogError:
+            return fail(503, "catalog", unavailable)
+        if not found:
+            return fail(404, "not_found", "This album isn't in Apple's music catalogue.")
+        return public({**found, "songs": [present(c) for c in found["songs"]]})
+
+    @app.get("/api/search")
+    async def search(q: str = Query(min_length=1, max_length=200), kind: Literal["songs", "artists", "albums"] = "songs"):
+        try:
+            if kind == "artists":
+                return public({"artists": await catalog.find_artists(q)})
+            if kind == "albums":
+                return public({"albums": await catalog.find_albums(q)})
             return public({"songs": [present(c) for c in await catalog.search(q)]})
         except CatalogError:
             return fail(503, "catalog", unavailable)
 
     @app.get("/api/charts")
-    async def charts(country: str = Query("us", pattern="^[a-z]{2}$")):
+    async def charts(country: str = Query("us", pattern="^[a-z]{2}$"), genre: int | None = Query(None, ge=1, le=9999)):
         try:
-            return public({"songs": [present(c) for c in await catalog.charts(country)]})
+            songs = await (catalog.genre_chart(country, genre) if genre else catalog.charts(country))
+            return public({"songs": [present(c) for c in songs]})
         except CatalogError:
             return fail(503, "catalog", unavailable)
 

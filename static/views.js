@@ -1,7 +1,8 @@
 // Library, charts, search and settings.
-import { el, button, icon, songRow, shelf, undoable, toast } from "./ui.js";
+import { el, button, icon, songRow, undoable, toast, failed } from "./ui.js";
+import { showSearchResults } from "./catalog.js";
 import * as store from "./store.js";
-import { searchSongs, topSongs } from "./api.js";
+import { topSongs } from "./api.js";
 
 // ---- library ----
 const look = { words: "", show: "all", sort: "new" };
@@ -31,7 +32,7 @@ export function showLibrary(root, open) {
       groups.set(g, [...(groups.get(g) ?? []), e]);
     }
     rows.replaceChildren(...[...groups].map(([name, entries]) => el("section", {}, name && el("h3", {}, name),
-      el("ul", { className: "rows" }, entries.map((e) => songRow(e.song, open, { extra: heart(e) }))))));
+      el("ul", { className: "rows wide" }, entries.map((e) => songRow(e.song, open, { extra: heart(e) }))))));
     if (!found.length) rows.replaceChildren(el("p", { className: "soft" }, look.show === "fav" && !words ? "No favorites yet. Press the heart next to a song to add it." : "No songs match."));
   }
   function heart(e) {
@@ -72,49 +73,40 @@ function exportList(list) {
 const COUNTRIES = ["us", "gb", "ca", "au", "ie", "nz", "za", "ng", "gh", "ke", "jm", "in", "ph", "de", "fr", "es", "it", "nl", "se", "br", "mx", "co", "jp", "kr"];
 const places = new Intl.DisplayNames(undefined, { type: "region" });
 
-export async function showCharts(root, open) {
+export function chartCountry() {
   const local = (navigator.language.split("-")[1] ?? "").toLowerCase();
-  const country = store.settings.country || (COUNTRIES.includes(local) ? local : "us");
+  return store.settings.country || (COUNTRIES.includes(local) ? local : "us");
+}
+export async function showCharts(root, open) {
+  const country = chartCountry();
   const body = el("div", { "aria-live": "polite" }, el("p", { className: "soft" }, "Loading the chart…"));
   root.replaceChildren(el("h2", { className: "title" }, "Charts"),
     el("div", { className: "bar" }, el("p", { className: "soft" }, "The 50 most played songs on Apple Music today."),
       select("Country", COUNTRIES.map((c) => [c, places.of(c.toUpperCase())]), country, (v) => { store.set("country", v); showCharts(root, open); })), body);
   try {
     const { songs } = await topSongs(country);
-    body.replaceChildren(songs.length ? el("ol", { className: "rows ranked" }, songs.map((s, i) => songRow(s, open, { rank: i + 1 }))) : el("p", {}, "There's no chart for this country."));
+    body.replaceChildren(songs.length ? el("ol", { className: "rows ranked wide" }, songs.map((s, i) => songRow(s, open, { rank: i + 1 }))) : el("p", {}, "There's no chart for this country."));
   } catch (e) { body.replaceChildren(failed(e, () => showCharts(root, open))); }
 }
-const failed = (e, retry) => el("div", { className: "panel" }, el("p", {}, e.name === "TimeoutError" || e instanceof TypeError ? "Couldn't reach the server. Check your connection." : e.message), button("Try again", retry));
 
 // ---- search ----
-let lastSearch = { q: "", songs: null };
-export function showSearch(root, open, q) {
+const last = { q: "", kind: "songs" };
+export function showSearch(root, links, q) {
+  if (q != null) last.q = q;
   const body = el("div", { "aria-live": "polite" });
-  const input = el("input", { type: "search", id: "search-words", placeholder: "Song, artist or album", "aria-label": "Song, artist or album", value: q ?? lastSearch.q, required: true, maxLength: 200 });
-  const list = (songs) => body.replaceChildren(songs.length ? el("ul", { className: "rows" }, songs.map((s) => songRow(s, open, { note: s.year }))) : el("p", {}, "Nothing found. Check the spelling or use fewer words."));
-  const run = async () => {
-    const words = input.value.trim();
-    if (!words) return;
-    body.replaceChildren(el("p", { className: "soft" }, "Searching…"));
-    try {
-      const { songs } = await searchSongs(words);
-      lastSearch = { q: words, songs };
-      if (input.value.trim() === words) list(songs);
-    } catch (e) { body.replaceChildren(failed(e, run)); }
-  };
+  const input = el("input", { type: "search", id: "search-words", placeholder: "Song, artist or album", "aria-label": "Song, artist or album", value: last.q, required: true, maxLength: 200 });
+  const run = () => { last.q = input.value.trim(); if (last.q) showSearchResults(body, last.q, last.kind, links); };
+  const chip = (value, text) => el("label", {}, el("input", { type: "radio", name: "kind", value, checked: last.kind === value, on: { change: () => { last.kind = value; run(); } } }), el("span", {}, text));
   root.replaceChildren(el("h2", { className: "title" }, "Search"),
-    el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); input.blur(); run(); } } }, input, el("button", { className: "solid" }, "Search")), body);
-  if (q != null) run(); else if (lastSearch.songs) list(lastSearch.songs); else body.append(el("p", { className: "soft" }, "Know part of the name already? Look it up here. It doesn't use a song lookup."));
+    el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); input.blur(); run(); } } }, input, el("button", { className: "solid" }, "Search"),
+      el("div", { className: "switch", role: "radiogroup", "aria-label": "Look for" }, chip("songs", "Songs"), chip("artists", "Artists"), chip("albums", "Albums"))), body);
+  if (last.q) run(); else body.append(el("p", { className: "soft" }, "Look up any song, artist or album by name. It doesn't use a song lookup."));
 }
 
 // ---- settings ----
 function select(label, options, value, change) {
   return el("label", { className: "pick" }, el("span", {}, label),
     el("select", { on: { change: (e) => change(e.target.value) } }, options.map(([v, t]) => el("option", { value: v, selected: v === value }, t))));
-}
-export function applyTheme() {
-  if (store.settings.theme === "auto") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = store.settings.theme;
 }
 let installer = null;
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installer = e; });
@@ -128,13 +120,15 @@ export function showSettings(root) {
     else toast(/iPhone|iPad/.test(navigator.userAgent) ? "In Safari, press Share, then Add to Home Screen." : "Open your browser's menu and choose Install or Add to Home screen.");
   };
   root.replaceChildren(el("h2", { className: "title" }, "Settings"),
-    el("div", { className: "panel settings" },
-      select("Appearance", [["auto", "Same as device"], ["light", "Light"], ["dark", "Dark"]], s.theme, (v) => { store.set("theme", v); applyTheme(); }),
+    el("div", { className: "panels" }, el("div", { className: "panel settings" },
+      select("Appearance", [["auto", "Same as device"], ["light", "Light"], ["dark", "Dark"]], s.theme, (v) => { store.set("theme", v); self.applyTheme(); }),
       select("Open songs in", [["spotify", "Spotify"], ["youtube", "YouTube"], ["apple_music", "Apple Music"]], s.service, (v) => store.set("service", v)),
       check("keepTrying", "Keep trying", "If there's no match, listen again, up to 3 times. Each try uses one song lookup."),
       navigator.vibrate && check("vibrate", "Vibrate when a song is found", "On phones that support it.")),
     !installed && el("div", { className: "panel" }, el("h3", {}, "Put Listen on your home screen"), el("p", {}, "It opens full screen, like an app."), button("Install", install)),
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. The clip goes to a song service to be matched and isn't kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
-      el("p", {}, "Your library and settings stay in this browser. Song names and search words go to Apple's catalogue to get covers, previews and charts.")));
+      el("p", {}, "Your library and settings stay in this browser. Song names and search words go to Apple's catalogue to get covers, previews, charts and suggestions."),
+        el("p", {}, "Discover uses your library and the previews you've played. That list also stays in this browser."),
+        store.played().length > 0 && button("Forget played previews", () => { store.forgetPlayed(); showSettings(root); toast("Played previews forgotten."); }, "outline"))));
 }

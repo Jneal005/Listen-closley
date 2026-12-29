@@ -13,6 +13,7 @@ from .recognizers.base import Candidate, year_of
 
 LOOKUP = "https://itunes.apple.com/lookup"
 CHARTS = "https://rss.marketingtools.apple.com/api/v2/{country}/music/most-played/50/songs.json"
+GENRE_CHART = "https://itunes.apple.com/{country}/rss/topsongs/limit=50/genre={genre}/json"
 KEEP_SECONDS, KEEP_ITEMS = 6 * 3600, 300
 
 
@@ -31,7 +32,7 @@ class Catalog:
         if hit and time.monotonic() - hit[0] < KEEP_SECONDS:
             return hit[1]
         try:
-            for wait in (0.4, 1.0, None):  # Apple now and then refuses one request, then accepts the next
+            for wait in (0.4, 1.0, 2.0, None):  # Apple now and then refuses one request, then accepts the next
                 r = await self.client.get(url, params=params, timeout=8, follow_redirects=True)
                 if r.status_code not in (403, 429, 500, 502, 503) or wait is None:
                     break
@@ -69,6 +70,46 @@ class Catalog:
                     more.append(c)
         return from_itunes(row), more[:12]
 
+    async def find_artists(self, words: str, limit: int = 25) -> list[dict]:
+        body = await self._get(ITUNES, term=words, entity="musicArtist", limit=limit)
+        return [{"id": r["artistId"], "name": r["artistName"], "genre": r.get("primaryGenreName")}
+                for r in body.get("results", []) if r.get("wrapperType") == "artist" and r.get("artistId")]
+
+    async def find_albums(self, words: str) -> list[dict]:
+        body = await self._get(ITUNES, term=words, entity="album", limit=30)
+        return albums_in(body, newest_first=False)  # best match first
+
+    async def artist_id(self, name: str) -> int | None:
+        """The number for a name. "A & B" or "A, B" falls back to A."""
+        for wanted in dict.fromkeys([name, re.split(r"\s*(?:,|&|\bfeat\.?|\bfeaturing\b|\bx\b)\s*", name, flags=re.I)[0]]):
+            for a in await self.find_artists(wanted, 10) if wanted else []:
+                if a["name"].casefold() == wanted.casefold():
+                    return a["id"]
+        return None
+
+    async def artist(self, number: int) -> dict | None:
+        albums = await self._get(LOOKUP, id=number, entity="album", limit=200)
+        who = next((r for r in albums.get("results", []) if r.get("wrapperType") == "artist"), None)
+        if not who:
+            return None
+        try:
+            songs = await self._get(LOOKUP, id=number, entity="song", limit=30)
+        except CatalogError:
+            songs = {}
+        unique: dict[str, Candidate] = {}
+        for c in map(from_itunes, songs.get("results", [])):
+            if c:
+                unique.setdefault(c.title.casefold(), c)
+        return {"id": number, "name": who["artistName"], "genre": who.get("primaryGenreName"),
+                "songs": list(unique.values())[:12], "albums": albums_in(albums)}
+
+    async def album(self, number: int) -> dict | None:
+        body = await self._get(LOOKUP, id=number, entity="song", limit=200)
+        found = next((a for a in albums_in(body) if a["id"] == number), None)
+        if not found:
+            return None
+        return {**found, "songs": [c for c in map(from_itunes, body["results"]) if c]}
+
     async def charts(self, country: str) -> list[Candidate]:
         body = await self._get(CHARTS.format(country=country))
         return [Candidate(
@@ -76,9 +117,52 @@ class Catalog:
             art_url=big(r.get("artworkUrl100")), links={"apple_music": r["url"]} if r.get("url") else {},
         ) for r in (body.get("feed") or {}).get("results", []) if r.get("name")]
 
+    async def genre_chart(self, country: str, genre: int) -> list[Candidate]:
+        entries = ((await self._get(GENRE_CHART.format(country=country, genre=genre))).get("feed") or {}).get("entry") or []
+        try:
+            songs = [from_feed(e) for e in (entries if isinstance(entries, list) else [entries])]
+        except (KeyError, TypeError) as exc:
+            raise CatalogError from exc
+        # Christmas songs fill every style's chart in December.
+        return list({(c.title.casefold(), c.artist.casefold()): c for c in reversed(songs) if c.genre != "Holiday"}.values())[::-1]
+
+
+def from_feed(e: dict) -> Candidate:
+    """One entry of a style's chart, which uses its own layout."""
+    links = e.get("link") if isinstance(e.get("link"), list) else [e.get("link") or {}]
+    attrs = [x.get("attributes", {}) for x in links]
+    album = e.get("im:collection") or {}
+    number = lambda node, pattern: int(m[1]) if (m := re.search(pattern, node.get("attributes", {}).get("href", ""))) else None
+    page = next((a["href"] for a in attrs if a.get("rel") == "alternate"), None)
+    return Candidate(
+        title=e["im:name"]["label"], artist=e["im:artist"]["label"], album=(album.get("im:name") or {}).get("label"),
+        year=year_of((e.get("im:releaseDate") or {}).get("label")), art_url=big((e.get("im:image") or [{}])[-1].get("label")),
+        links={"apple_music": page} if page else {}, genre=e.get("category", {}).get("attributes", {}).get("label"),
+        preview_url=next((a["href"] for a in attrs if a.get("rel") == "enclosure"), None),
+        artist_id=number(e["im:artist"], r"/artist/[^?]*?(\d+)(?:\?|$)"), album_id=number(album.get("link") or {}, r"/album/[^?]*?(\d+)(?:\?|$)"),
+    )
+
+
+def albums_in(body: dict, newest_first: bool = True) -> list[dict]:
+    """One entry per title."""
+    out: dict[str, dict] = {}
+    for r in body.get("results", []):
+        if r.get("wrapperType") != "collection" or not r.get("collectionName"):
+            continue
+        name = r["collectionName"]
+        kind = "single" if name.endswith(" - Single") else "ep" if name.endswith(" - EP") else "album"
+        title = re.sub(r" - (Single|EP)$", "", name)
+        link = r.get("collectionViewUrl") or ""
+        out.setdefault(f"{kind} {title.casefold()} {r.get('artistId')}", {
+            "id": r["collectionId"], "title": title, "kind": kind, "artist": r.get("artistName") or "", "artist_id": r.get("artistId"),
+            "year": year_of(r.get("releaseDate")), "date": r.get("releaseDate") or "", "art_url": big(r.get("artworkUrl100")),
+            "tracks": r.get("trackCount"), "genre": r.get("primaryGenreName"), "url": link if link.startswith("https://") else None,
+        })
+    return sorted(out.values(), key=lambda a: a["date"], reverse=True) if newest_first else list(out.values())
+
 
 def big(url: str | None) -> str | None:
-    return re.sub(r"/100x100bb\.", "/600x600bb.", url) if url else None
+    return re.sub(r"/(?:100x100|170x170)bb\.", "/600x600bb.", url) if url else None
 
 
 def from_itunes(row: dict) -> Candidate | None:
@@ -88,6 +172,7 @@ def from_itunes(row: dict) -> Candidate | None:
         title=row["trackName"], artist=row.get("artistName") or "", album=row.get("collectionName"),
         year=year_of(row.get("releaseDate")), art_url=big(row.get("artworkUrl100")),
         links={"apple_music": row["trackViewUrl"]} if row.get("trackViewUrl") else {},
+        artist_id=row.get("artistId"), album_id=row.get("collectionId"), track=row.get("trackNumber"),
         genre=row.get("primaryGenreName"), preview_url=row.get("previewUrl"),
         seconds=round(row["trackTimeMillis"] / 1000) if row.get("trackTimeMillis") else None,
     )

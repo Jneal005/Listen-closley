@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="Names the song playing around you.">
-<meta name="theme-color" content="#e9f0ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0c1b17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e9f0ea">
 <title>Listen</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
@@ -17,9 +17,11 @@
 <header>
   <h1 id="name"></h1>
   <nav id="nav" aria-label="Main"></nav>
+  <button id="theme" type="button"></button>
 </header>
 <main>
-  <section id="view-listen" class="finder" aria-label="Find a song">
+  <section id="view-listen">
+   <div class="finder">
     <div class="switch" role="radiogroup" aria-label="What are you doing?">
       <label><input type="radio" name="mode" value="listen" checked><span>Song playing</span></label>
       <label><input type="radio" name="mode" value="hum"><span>Humming</span></label>
@@ -30,13 +32,17 @@
     </button>
     <p id="hint"></p>
     <section id="result" class="panel" aria-live="polite" tabindex="-1" hidden></section>
-    <div id="latest"></div>
+   </div>
+   <div class="beside"><div id="latest"></div><div id="popular"></div></div>
   </section>
+  <section id="view-discover" hidden></section>
   <section id="view-library" hidden></section>
   <section id="view-charts" hidden></section>
   <section id="view-search" hidden></section>
   <section id="view-settings" hidden></section>
   <section id="view-song" hidden></section>
+  <section id="view-artist" hidden></section>
+  <section id="view-album" hidden></section>
 </main>
 <div id="toast" role="status" hidden></div>
 </body>
