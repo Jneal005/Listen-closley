@@ -1,5 +1,6 @@
 import { record, MicError } from "./recorder.js";
 import { mountLogo, playLogo, feedLogo } from "./logo.js";
+import { drawSphere } from "./sphere.js";
 import { $, el, arrive, button, icon, shelf, songRow, toast } from "./ui.js";
 import * as store from "./store.js";
 import { loadConfig, albumPage, identify, passcode, topSongs } from "./api.js";
@@ -182,7 +183,7 @@ async function start() {
           levels.push(Math.min(1, Math.max(0, (20 * Math.log10(rms + 1e-6) + 60) / 48)));
           levels.shift();
           $("label").textContent = String(Math.max(1, Math.ceil(left)));
-          draw();
+          if (still.matches) draw();
           feedLogo(levels);
         },
       });
@@ -219,44 +220,20 @@ async function sendAgain() {
   try { await send(clip, false); } finally { abort = null; setState("idle"); }
 }
 
-// While nothing is happening, the picture on the button drifts slowly.
-let drift = 0, last = 0;
+// The ball turns slowly at rest and follows the sound while recording.
+let moved = 0, last = 0;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
-function idle(now) {
-  requestAnimationFrame(idle);
-  if (still.matches || document.hidden || state !== "idle" || document.body.dataset.view !== "listen" || now - last < 33) return;
-  drift += Math.min(now - last, 100) * 0.0009;
+const draw = (ease = 1) => drawSphere($("level"), { mode, state, levels, time: moved, ease });
+function animate(now) {
+  requestAnimationFrame(animate);
+  if (still.matches || document.hidden || document.body.dataset.view !== "listen" || now - last < (state === "idle" ? 32 : 15)) return;
+  moved += Math.min(now - last, 100) / 1000;
   last = now;
-  draw();
+  draw(0.3);
 }
-requestAnimationFrame(idle);
-
-// Playing songs show as bars; humming shows as one tune line.
-function draw() {
-  const c = $("level"), dpr = window.devicePixelRatio || 1;
-  if (!c.clientWidth) return;
-  const w = (c.width = c.clientWidth * dpr), h = (c.height = c.clientHeight * dpr), g = c.getContext("2d");
-  g.strokeStyle = getComputedStyle(document.body).getPropertyValue("--on");
-  g.lineCap = g.lineJoin = "round";
-  const live = state === "recording", n = levels.length, step = w / n;
-  const value = (i) => (live ? levels[i] : mode === "hum" ? 0.5 + 0.35 * Math.sin(i * 0.95 + drift) : 0.25 + 0.5 * Math.abs(Math.sin(i * 1.3 + drift) * Math.cos(i * 0.4 - drift * 0.4)));
-  g.beginPath();
-  g.lineWidth = step * 0.5;
-  if (mode === "listen") {
-    for (let i = 0; i < n; i++) {
-      const x = step * (i + 0.5), half = Math.max(0.5, (value(i) * (h - step)) / 2);
-      g.moveTo(x, h / 2 - half); g.lineTo(x, h / 2 + half);
-    }
-  } else {
-    const y = (i) => h - step / 2 - value(i) * (h - step);
-    g.moveTo(step / 2, y(0));
-    for (let i = 1; i < n; i++) {
-      const x0 = step * (i - 0.5), x1 = step * (i + 0.5), mid = (x0 + x1) / 2;
-      g.bezierCurveTo(mid, y(i - 1), mid, y(i), x1, y(i));
-    }
-  }
-  g.stroke();
-}
+requestAnimationFrame(animate);
+addEventListener("resize", () => draw());
+addEventListener("themechange", () => draw());
 
 // ---- results ----
 
