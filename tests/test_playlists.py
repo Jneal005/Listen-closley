@@ -472,3 +472,28 @@ def test_like_and_add_from_the_player(page, phone):
     assert [s["title"] for s in next(p for p in saved(page) if p["name"] == "Gym")["songs"]] == ["One"]
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.problems == []
+
+
+def test_collapse_the_player(page):
+    page = page(finder=True, playlists=playlist("One", "Two"))
+    page.route("**/api/youtube?*", lambda r: r.fulfill(json={"ids": ["aaaaaaaaaaa"]}))
+    page.evaluate("location.hash = '#playlist-5'")
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("() => self.fakeVideo?.state === 1")
+    full, width = page.locator("#player").bounding_box(), page.locator("#view-playlist").bounding_box()["width"]
+    page.get_by_role("button", name="Collapse").click()
+    page.wait_for_timeout(500)
+    small, video = page.locator("#player").bounding_box(), page.locator("#stage iframe").bounding_box()
+    assert small["height"] < full["height"] * .6 and page.locator("#view-playlist").bounding_box()["width"] > width + 200
+    assert video["width"] >= 200 and video["height"] >= 200 and video["y"] >= small["y"]  # YouTube's rule: always in view
+    assert page.evaluate("[self.videos.length, fakeVideo.state]") == [1, 1]  # it played on
+    expect(page.get_by_role("button", name="Expand player")).to_be_focused()
+    page.locator("#now").get_by_role("button", name="Next song").click()
+    expect(page.locator("#now b")).to_have_text("Two")
+
+    page.reload()  # remembered
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    expect(page.get_by_role("button", name="Collapse")).to_be_hidden()
+    page.get_by_role("button", name="Expand player").click()
+    expect(page.locator("#rest")).to_be_visible()
+    assert page.problems == []

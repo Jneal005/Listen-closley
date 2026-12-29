@@ -95,6 +95,6 @@ export function addPlayed(song) {
 export const forgetPlayed = () => restorePlays([{ songs: {}, plays: [] }, []]);
 
 // ---- settings ----
-const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "", playWith: "", autoplay: true };
+const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "", playWith: "", autoplay: true, smallPlayer: false };
 export const settings = { ...DEFAULTS, ...read("settings", {}) };
 export function set(key, value) { settings[key] = value; write("settings", settings); }

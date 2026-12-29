@@ -212,8 +212,19 @@ function clearStage() {
 // ---- drawing ----
 const round = (name, label, click, props = {}) => el("button", { type: "button", className: "round", "aria-label": label, ...props, on: { click } }, icon(name));
 
+// On laptops the player can shrink from the whole right side to a card in the corner.
+// Only the styling changes, so the music and YouTube's video carry on.
+function resize(small) {
+  store.set("smallPlayer", small);
+  document.body.classList.toggle("player-small", small);
+  $("player").querySelector(small ? ".enlarge" : ".shrink").focus();
+}
+
 export function mountPlayer() {
-  $("player").replaceChildren(el("div", { id: "stage" }), el("div", { id: "now" }), el("div", { id: "rest" }));
+  document.body.classList.toggle("player-small", store.settings.smallPlayer);
+  $("player").replaceChildren(
+    el("div", { id: "playerhead" }, el("h2", {}, "Now playing"), el("button", { type: "button", className: "shrink", on: { click: () => resize(true) } }, "Collapse", icon("down"))),
+    el("div", { id: "stage" }), el("div", { id: "now" }), el("div", { id: "rest" }));
   // The page keeps clear of the player, whatever its height.
   const heights = new ResizeObserver((all) => all.forEach(({ target: t }) => document.body.style.setProperty(`--${t.id}`, `${t.offsetHeight}px`)));
   heights.observe($("player")); heights.observe($("nav"));
@@ -255,6 +266,7 @@ function drawNow() {
       round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),
       round("next", "Next song", next, { disabled: at + 1 >= queue.length && !repeat }),
+      round("up", "Expand player", () => resize(false), { className: "round enlarge" }),
       round("list", "Up next", () => { document.body.classList.toggle("player-open"); drawNow(); }, { className: "round expand", "aria-expanded": String(document.body.classList.contains("player-open")) })));
   if (held) $("now").querySelector(`[aria-label="${/^(Play|Pause)$/.test(held) ? (playing ? "Pause" : "Play") : CSS.escape(held)}"]`)?.focus();
   if ("mediaSession" in navigator && way() === "preview") {
