@@ -7,6 +7,7 @@ import { loadConfig, albumPage, identify, passcode, topSongs } from "./api.js";
 import { showSong, stopPreview, key } from "./song.js";
 import { showLibrary, showCharts, showSearch, showSettings, chartCountry } from "./views.js";
 import { showMix } from "./mixes.js";
+import { showChat } from "./chat.js";
 import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent } from "./player.js";
 import { showPlaylist, songMenu, addToPlaylist } from "./playlists.js";
@@ -28,7 +29,7 @@ const levels = new Array(17).fill(0);
 
 // ---- moving between screens ----
 
-const VIEWS = { listen: "Listen", discover: "Discover", library: "Library", charts: "Charts", search: "Search", settings: "Settings" };
+const VIEWS = { listen: "Listen", discover: "Discover", library: "Library", charts: "Charts", search: "Search", chat: "Chat", settings: "Settings" };
 $("nav").append(...Object.entries(VIEWS).map(([id, name]) => el("a", { href: `#${id}` }, icon(id), name)));
 
 // Screens opened from others: #song, #artist-123, #album-456.
@@ -63,6 +64,7 @@ function go() {
   if (view === "library") showLibrary(root, links);
   if (view === "charts") showCharts(root, openSong);
   if (view === "search") showSearch(root, links, here.q);
+  if (view === "chat") showChat(root, links, chartCountry());
   if (view === "settings") showSettings(root);
   if (view === "artist") showArtist(root, who, { ...links, back });
   if (view === "album") showAlbum(root, id, { ...links, back });

@@ -574,3 +574,47 @@ def test_instrumentals(page):
     expect(now).to_have_text("Two")
     assert page.evaluate("self.videos.length") == count and len(asked) == 2
     assert page.problems == []
+
+
+def test_chat(page):
+    page = page(playlists=[{"id": 5, "name": "Road trip", "at": 1, "songs": [song("One"), song("Two")]}],
+                found_songs=[{"id": "1", "at": 1, "mode": "listen", "fav": True, "times": 1, "song": song("Fav", "Cy")}])
+    page.route("**/names.json", lambda r: r.fulfill(json=[["House of Pain", 9], ["Miles Davis", 44984]]))
+    page.route("**/api/artist?*", lambda r: r.fulfill(json={"id": 44984, "name": "Miles Davis", "genre": "Jazz", "songs": [song("Guest", "Bob"), song("So What", "Miles Davis")], "albums": []}))
+    page.route("**/api/mix?*", lambda r: r.fulfill(json={"songs": [song(f"{r.request.url.split('key=')[1].split('&')[0]} {i}", "Bill") for i in range(12)]}))
+    page.route("**/api/search?*", lambda r: r.fulfill(json={"songs": [song("Found", "Dee")], "artists": []}))
+    page.get_by_role("link", name="Chat").click()
+    box, reply, now = page.get_by_label("Your message"), page.locator(".said:not(.mine)").last, page.locator("#now b")
+
+    def say(text):
+        box.fill(text)
+        box.press("Enter")
+        expect(page.locator(".said.mine").last).to_have_text(text)
+        expect(page.locator(".thinking")).to_have_count(0)
+        return reply.locator("p").first.text_content()
+
+    page.get_by_role("button", name="What's in my library?").click()
+    expect(reply).to_contain_text("Your library has 1 song by 1 artist")
+    assert "Road trip (2)" in say("what are my playlists?")
+    assert "has 2 songs" in say("what's in road trip")
+    assert "didn't play anything yesterday" in say("What did I listen to yesterday?")
+    say("Something calm for studying")
+    expect(reply.locator(".rows li")).to_have_count(5)
+    assert "lo-fi" in reply.locator(".rows b").first.text_content()
+    reply.get_by_role("button", name="Save as a playlist").click()
+    assert saved(page)[0]["name"] == "Lo-fi beats" and len(saved(page)[0]["songs"]) == 12
+    say("house of pain")  # an artist, not the style
+    assert reply.locator(".rows b").first.text_content() == "So What"  # their own songs before guest spots
+    say("songs like Miles Davis")
+    assert "jazz-classics" in " ".join(reply.locator(".rows b").all_text_contents())
+    assert "can't search by lyrics" in say("the song that goes la la la")
+    assert '"Found" by Dee' in say("play found by dee")
+    expect(now).to_have_text("Found")
+    assert 'Added "Found" to "Road trip"' in say("add this to road trip")
+    assert 'Liked "Found"' in say("I like this song")
+    page.get_by_role("link", name="Library").click()
+    page.get_by_role("link", name="Chat").click()
+    expect(page.locator(".said.mine").first).to_be_visible()  # still there
+    page.get_by_role("button", name="Clear chat").click()
+    expect(page.locator(".said")).to_have_count(1)
+    assert page.problems == []

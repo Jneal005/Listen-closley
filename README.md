@@ -52,6 +52,8 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 - **Discover:** suggestions from the songs you like, find and preview (a like counts most). They come from the same artists and
   the charts of the same styles. With none yet, it shows popular picks. The choosing happens in your browser.
 - **History:** a Library tab with every song played, its date and time (the last 5,000 plays, kept in the browser).
+- **Chat:** ask for music, or about your library, playlists and history. It runs in the browser (`static/brain.js`) and understands set
+  kinds of requests. No AI service is used.
 - **Thumbs up and down:** in the player, on song pages, in every song's menu and beside the picks in Discover. They steer Discover and
   the mixes made for you, using artists, styles and the niche lists in `static/mixes.json`. A song with a thumb down isn't suggested again.
 - **Suggested playlists:** Discover makes mixes from your library, playlists, plays and searches, and has a set for genres, moods and

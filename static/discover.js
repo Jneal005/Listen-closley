@@ -51,7 +51,8 @@ const good = async (jobs) => {
   return done.map((d) => d.value);
 };
 
-async function gather(country) {
+/** Everything Discover shows, before it is laid out. */
+export async function suggestions(country) {
   const library = store.all(), played = store.played(), saved = store.playlists().flatMap((p) => p.songs), ratings = store.ratings(), ok = wanted();
   const liked = taste(library, played, saved, ratings);
   const looked = Promise.allSettled(store.searches().slice(0, 3).map((q) => search(q, "songs"))).then((done) => done.flatMap((d) => (d.value?.songs ?? []).filter(ok).slice(0, 12)));
@@ -77,7 +78,7 @@ async function gather(country) {
 }
 
 export function showDiscover(root, { openSong, openAlbum, openMix }, country) {
-  return load(root, [el("h2", { className: "title" }, "Discover")], () => gather(country), ({ fresh, picks, mixes, artists = [], charts, near, known }) => {
+  return load(root, [el("h2", { className: "title" }, "Discover")], () => suggestions(country), ({ fresh, picks, mixes, artists = [], charts, near, known }) => {
     // Each song is suggested once, and never one the person already has.
     const take = (songs, n) => {
       const out = [];

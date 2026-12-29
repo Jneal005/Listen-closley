@@ -25,6 +25,7 @@ const way = () => (store.settings.playWith in WAYS ? store.settings.playWith : f
 export const current = () => (at >= 0 ? queue[at] : null);
 export const isCurrent = (song) => current()?.title === song.title && current()?.artist === song.artist;
 export function setFinder(on) { finder = on; }
+export const isPlaying = () => playing;
 export const canFind = () => finder;
 
 // ---- the list ----
