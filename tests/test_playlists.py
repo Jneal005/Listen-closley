@@ -156,17 +156,26 @@ def test_full_songs_on_youtube(page):
     expect(now).to_have_text("Two")
     page.wait_for_function("() => self.videos.at(-1) === 'video-two'")
     page.evaluate("fakeVideo.set(0)")
-    expect(page.locator("#stage")).to_contain_text("No YouTube video was found")
-    page.get_by_label("Paste the song's YouTube link").fill("https://youtu.be/abcdefghijk?si=1")
-    page.get_by_role("button", name="Play it").click()
-    page.wait_for_function("() => self.videos.at(-1) === 'abcdefghijk'")
+    expect(page.locator("#toast")).to_contain_text("No YouTube video was found")  # the preview plays instead, no link needed
+    expect(page.locator("#stage form")).to_have_count(0)
+    expect(page.locator("#now").get_by_role("button", name="Pause")).to_be_visible()
     count = len(asked)
     play.click()  # found videos are remembered
-    page.wait_for_function("() => self.videos.length >= 6")
+    page.wait_for_function("() => self.videos.length >= 5")
     assert len(asked) == count
     page.evaluate("location.hash = '#listen'")
     page.locator("#listen-button").click()  # the microphone shouldn't hear the app
     page.wait_for_function("() => fakeVideo.state === 2")
+    assert page.problems == []
+
+
+def test_paste_a_link_without_a_key(page):
+    page = page(playlists=playlist("One"), settings={"playWith": "youtube"})
+    page.evaluate("location.hash = '#playlist-5'")
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    page.get_by_label("Paste the song's YouTube link").fill("https://youtu.be/abcdefghijk?si=1")
+    page.get_by_role("button", name="Play it").click()
+    page.wait_for_function("() => self.videos?.at(-1) === 'abcdefghijk'")
     assert page.problems == []
 
 

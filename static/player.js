@@ -52,16 +52,19 @@ async function play(i) {
   const how = way();
   if (how !== "youtube") clearStage(); else video?.pauseVideo?.();
   if (how === "preview" ? !song.preview_url : how === "apple" && !song.links?.apple_music?.direct) {
-    try {
-      const { song: found } = await songDetails(song);
-      if (found) { const { title, artist } = song; Object.assign(song, found, { title, artist }); }
-    } catch { /* handled below as a song that can't be played */ }
+    await fillIn(song);
     if (turn !== mine) return;
     drawAll();
   }
   if (how === "preview") return playPreview(song, mine);
   if (how === "apple") return playApple(song);
   return playYouTube(song, mine);
+}
+async function fillIn(song) {
+  try {
+    const { song: found } = await songDetails(song);
+    if (found) { const { title, artist } = song; Object.assign(song, found, { title, artist }); }
+  } catch { /* treated as a song that can't be played */ }
 }
 function skip(song, why) {
   if (++misses >= queue.length) { misses = 0; audio.pause(); playing = false; drawNow(); toast(`${why} Nothing else in the list can be played this way.`); return; }
@@ -84,7 +87,7 @@ export function pause() {
 }
 function toggle() {
   if (playing) return pause();
-  if (way() === "preview" && audio.src && audio.src === current()?.preview_url && !audio.ended) return audio.play().catch(() => {});
+  if (audio.src && audio.src === current()?.preview_url && !audio.ended) return audio.play().catch(() => {});
   if (way() === "youtube" && video?.getPlayerState?.() === 2) return video.playVideo();
   play(at);
 }
@@ -121,10 +124,19 @@ async function playYouTube(song, mine) {
     try { ({ ids } = await youtubeVideos(song)); if (ids.length) store.saveVideos(song, ids); } catch (e) { problem = e instanceof TypeError || e.name === "TimeoutError" ? "Couldn't reach the server." : e.message; ids = []; }
     if (turn !== mine) return;
   }
-  if (!ids.length) return askForLink(song, problem || (finder ? "No YouTube video was found for this song." : ""));
+  // Without a full song, play the preview so the list keeps going. Links are only asked for when the server can't search.
+  const instead = async (why) => {
+    if (!finder) return askForLink(song, why);
+    clearStage();
+    if (!song.preview_url) await fillIn(song);
+    if (turn !== mine) return;
+    if (song.preview_url) toast(`${why} Playing the 30 second preview, courtesy of iTunes.`);
+    playPreview(song, mine);
+  };
+  if (!ids.length) return instead(problem || (finder ? "No YouTube video was found." : ""));
   const left = [...ids];
   const started = () => { misses = 0; store.addPlayed(song); };
-  const broken = () => { if (turn !== mine) return; left.shift(); left.length ? show() : askForLink(song, "This video can't be played here."); };
+  const broken = () => { if (turn !== mine) return; left.shift(); left.length ? show() : instead("YouTube doesn't allow this video here."); };
   const show = () => {
     if (video?.loadVideoById && $("stage").querySelector("iframe")) { Object.assign(video.on, { started, broken }); return video.loadVideoById(left[0]); }
     clearStage();

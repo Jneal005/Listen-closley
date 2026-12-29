@@ -54,7 +54,7 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 - **Playlists:** make them in the Library, or from the three dots next to any song. Edit, reorder, shuffle and queue songs.
 - **Player:** plays any list with 30 second previews, full songs in YouTube's own player, or Apple Music's own player (full songs
   for subscribers who sign in there). For automatic YouTube matches, set `YOUTUBE_API_KEY` (free, 100 song searches a day).
-  Without it, paste a song's YouTube link once and it's remembered. YouTube's rules: its video stays visible and uncovered.
+  Songs with no video play their preview instead. Without a key, paste a song's YouTube link once and it's remembered. YouTube's rules: its video stays visible and uncovered.
 - **Artists and albums:** press an artist's or album's name anywhere to see their songs, albums, EPs and singles.
 - **Light and dark:** the button at the top right, on every screen.
 - **Charts:** the 50 most played songs in 24 countries. **Search:** look up songs, artists or albums by name.
