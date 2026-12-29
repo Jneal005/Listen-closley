@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import random
 import time
 
 import httpx
@@ -14,6 +15,7 @@ from .recognizers.base import Candidate, year_of
 LOOKUP = "https://itunes.apple.com/lookup"
 CHARTS = "https://rss.marketingtools.apple.com/api/v2/{country}/music/most-played/50/songs.json"
 GENRE_CHART = "https://itunes.apple.com/{country}/rss/topsongs/limit=50/genre={genre}/json"
+UNFIT = re.compile(r"\b(live|karaoke|christmas|interview|commentary|demo|medley)\b", re.I)
 KEEP_SECONDS, KEEP_ITEMS = 6 * 3600, 300
 
 
@@ -101,7 +103,7 @@ class Catalog:
             if c:
                 unique.setdefault(c.title.casefold(), c)
         return {"id": number, "name": who["artistName"], "genre": who.get("primaryGenreName"),
-                "songs": list(unique.values())[:12], "albums": albums_in(albums)}
+                "songs": list(unique.values())[:25], "albums": albums_in(albums)}
 
     async def album(self, number: int) -> dict | None:
         body = await self._get(LOOKUP, id=number, entity="song", limit=200)
@@ -125,6 +127,24 @@ class Catalog:
             raise CatalogError from exc
         # Christmas songs fill every style's chart in December.
         return list({(c.title.casefold(), c.artist.casefold()): c for c in reversed(songs) if c.genre != "Holiday"}.values())[::-1]
+
+    async def mix(self, mix: dict, country: str, day: str) -> list[Candidate]:
+        """About 40 songs for one of the playlists in mixes.json: a style's chart, or a pick from a list of artists that changes daily."""
+        if mix.get("genre"):
+            return (await self.genre_chart(country, mix["genre"]))[:40]
+        body = await self._get(LOOKUP, id=",".join(map(str, mix["artists"])), entity="song", limit=15)
+        dice, picked, seen, by = random.Random(f"{mix['key']} {day}"), [], set(), {}
+        for c in map(from_itunes, body.get("results", [])):
+            if not c or c.artist_id not in mix["artists"] or c.genre in ("Holiday", "Christmas") or UNFIT.search(c.title):
+                continue
+            name = (re.sub(r"[(\[].*", "", c.title).strip().casefold(), c.artist_id)
+            if name not in seen:
+                seen.add(name)
+                by.setdefault(c.artist_id, []).append(c)
+        for songs in by.values():
+            picked += dice.sample(songs, min(5, len(songs)))
+        dice.shuffle(picked)
+        return picked
 
 
 def from_feed(e: dict) -> Candidate:

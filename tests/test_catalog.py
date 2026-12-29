@@ -1,3 +1,8 @@
+import json
+import re
+
+from app import main
+
 ROW = {"wrapperType": "track", "kind": "song", "trackName": "Hey", "artistName": "Ann", "artistId": 7, "collectionName": "Alb",
        "releaseDate": "2001-02-03T00:00:00Z", "artworkUrl100": "https://i.example/a/100x100bb.jpg", "trackViewUrl": "https://music.apple.com/1",
        "previewUrl": "https://audio-ssl.itunes.apple.com/p.m4a", "primaryGenreName": "Pop", "trackTimeMillis": 201400}
@@ -105,3 +110,28 @@ def test_style_charts(make, net):
     assert len(c.get("/api/charts?genre=14").json()["songs"]) == 1
     net.replies["itunes.apple.com"] = {"feed": {}}
     assert c.get("/api/charts?genre=2").json()["songs"] == []
+
+
+def test_suggested_playlists(make, net):
+    tracks = [{**ROW, "trackName": f"Song {i}", "artistId": a} for a in (27, 28) for i in range(9)]
+    extra = [{**ROW, "trackName": t, "artistId": 27} for t in ("Song 1 (Remastered)", "Song 9 (Live)", "Carol of Christmas")] + [{**ROW, "trackName": "Guest", "artistId": 99}]
+    main.MIXES["test"] = {"key": "test", "artists": [27, 28]}
+    try:
+        net.replies["itunes.apple.com"] = {"results": tracks + extra}
+        c = make()
+        songs = c.get("/api/mix?key=test").json()["songs"]
+        assert len(songs) == 10 and {s["artist_id"] for s in songs} == {27, 28}
+        assert not {"Song 1 (Remastered)", "Song 9 (Live)", "Carol of Christmas", "Guest"} & {s["title"] for s in songs}
+        assert c.get("/api/mix?key=test").json()["songs"] == songs  # the same all day
+    finally:
+        del main.MIXES["test"]
+    net.replies["itunes.apple.com"] = {"feed": {"entry": [entry(f"Hit {i}") for i in range(50)]}}
+    assert len(c.get("/api/mix?key=jazz").json()["songs"]) == 40
+    assert c.get("/api/mix?key=nope").status_code == 404
+
+
+def test_the_playlist_list_is_sound():
+    assert len(main.MIXES) == sum(len(g["mixes"]) for g in json.loads((main.ROOT / "static" / "mixes.json").read_text("utf-8"))["groups"])
+    for key, mix in main.MIXES.items():
+        assert re.fullmatch(r"[\w-]+", key) and mix["name"] and mix["note"]
+        assert mix.get("genre") or len(set(mix["artists"])) == len(mix["artists"]) >= 5

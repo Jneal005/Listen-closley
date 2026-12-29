@@ -1,17 +1,17 @@
 // Playlists: the wall of them, one playlist's page, and the menu on every song.
-import { $, el, art, playArt, icon, button, backButton, songRow, toast, undoable, failed } from "./ui.js";
+import { $, el, art, playArt, icon, button, backButton, songRow, moreButton, toast, undoable, failed } from "./ui.js";
 import * as store from "./store.js";
 import { search } from "./api.js";
 import { isLink, songFromLink } from "./links.js";
 import { playSongs, playButtons, queueSong } from "./player.js";
 
-const count = (n) => `${n} ${n === 1 ? "song" : "songs"}`;
+export const count = (n) => `${n} ${n === 1 ? "song" : "songs"}`;
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-function length(songs) {
+export function length(songs) {
   const minutes = Math.round(songs.reduce((n, s) => n + (s.seconds ?? 0), 0) / 60), h = Math.floor(minutes / 60);
   return minutes && [h && `${h} ${h === 1 ? "hour" : "hours"}`, minutes % 60 && `${minutes % 60} minutes`].filter(Boolean).join(" ");
 }
-function covers(list) {
+export function covers(list) {
   const arts = [...new Map(list.songs.filter((s) => s.art_url).map((s) => [s.art_url, s])).values()], shown = arts.length < 4 ? arts.slice(0, 1) : arts.slice(0, 4);
   return el("div", { className: `mosaic of${shown.length === 4 ? 4 : 1}`, "aria-hidden": "true" }, shown.length ? shown.map((s) => art(s)) : art({ title: list.name }));
 }
@@ -21,6 +21,15 @@ export function playlistWall(root, openPlaylist) {
     el("li", {}, el("button", { type: "button", on: { click: () => sheet("New playlist", nameForm([], openPlaylist)) } }, el("div", { className: "art newlist" }, icon("plus")), el("b", {}, "New playlist"))),
     store.playlists().map((p) => el("li", {}, p.songs.length ? playArt({ title: p.name }, { label: p.name, cover: covers(p), click: () => playSongs(p.songs) }) : covers(p), el("button", { type: "button", className: "open", on: { click: () => openPlaylist(p.id) } }, el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))));
 }
+
+// The rows of a playlist: song, artist, album and time on laptops.
+export const trackList = (songs, { openSong, editing = false, extra = (s) => moreButton(s) }) => el("div", {},
+  el("div", { className: "tracklist heads", "aria-hidden": "true" }, el("span", {}, "Song"), el("span", {}, "Artist"), el("span", {}, "Album"), el("span", {}, "Time")),
+  el("ol", { className: "tracklist rows" }, songs.map((s, i) => el("li", {}, playArt(s),
+    el("button", { type: "button", className: "open", "aria-label": `${s.title} by ${s.artist}, see song page`, disabled: editing, on: { click: () => openSong(s) } },
+      el("span", { className: "song" }, el("b", {}, s.title), el("span", { className: "soft" }, s.artist)),
+      el("span", { className: "soft col" }, s.artist), el("span", { className: "soft col" }, s.album ?? ""), el("span", { className: "soft time" }, s.seconds ? clock(s.seconds) : "")),
+    extra(s, i)))));
 
 // ---- one playlist ----
 export function showPlaylist(root, id, { back, openSong }) {
@@ -32,17 +41,11 @@ export function showPlaylist(root, id, { back, openSong }) {
 
   function rows(p) {
     if (!p.songs.length) return el("p", { className: "panel" }, "This playlist is empty. Search below, or press the three dots next to any song in the app.");
-    return el("div", {},
-      el("div", { className: "tracklist heads", "aria-hidden": "true" }, el("span", {}, "Song"), el("span", {}, "Artist"), el("span", {}, "Album"), el("span", {}, "Time")),
-      el("ol", { className: "tracklist rows" }, p.songs.map((s, i) => el("li", {}, playArt(s),
-        el("button", { type: "button", className: "open", "aria-label": `${s.title} by ${s.artist}, see song page`, disabled: editing, on: { click: () => openSong(s) } },
-          el("span", { className: "song" }, el("b", {}, s.title), el("span", { className: "soft" }, s.artist)),
-          el("span", { className: "soft col" }, s.artist), el("span", { className: "soft col" }, s.album ?? ""), el("span", { className: "soft time" }, s.seconds ? clock(s.seconds) : "")),
-        editing ? el("div", { className: "moves" },
-          el("button", { type: "button", className: "round", "data-up": "", "aria-label": `Move ${s.title} up`, disabled: i === 0, on: { click: () => move(i, -1) } }, icon("up")),
-          el("button", { type: "button", className: "round", "data-down": "", "aria-label": `Move ${s.title} down`, disabled: i === p.songs.length - 1, on: { click: () => move(i, 1) } }, icon("down")),
-          el("button", { type: "button", className: "round", "aria-label": `Remove ${s.title}`, on: { click: () => take(i) } }, icon("trash")))
-          : el("button", { type: "button", className: "round", "aria-label": `More for ${s.title}`, on: { click: () => songMenu([s], { openSong, remove: () => take(i) }) } }, icon("more"))))));
+    return trackList(p.songs, { openSong, editing, extra: (s, i) => (editing ? el("div", { className: "moves" },
+      el("button", { type: "button", className: "round", "data-up": "", "aria-label": `Move ${s.title} up`, disabled: i === 0, on: { click: () => move(i, -1) } }, icon("up")),
+      el("button", { type: "button", className: "round", "data-down": "", "aria-label": `Move ${s.title} down`, disabled: i === p.songs.length - 1, on: { click: () => move(i, 1) } }, icon("down")),
+      el("button", { type: "button", className: "round", "aria-label": `Remove ${s.title}`, on: { click: () => take(i) } }, icon("trash")))
+      : el("button", { type: "button", className: "round", "aria-label": `More for ${s.title}`, on: { click: () => songMenu([s], { openSong, remove: () => take(i) }) } }, icon("more"))) });
   }
 
   const results = el("div", { "aria-live": "polite" });

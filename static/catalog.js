@@ -27,7 +27,7 @@ export const showArtist = (root, who, { back, openSong, openAlbum }) => load(roo
       el("div", { className: `mosaic of${covers.length < 4 ? 1 : 4}`, "aria-hidden": "true" }, (covers.length < 4 ? covers.slice(0, 1) : covers).map((x) => art(x)), !covers.length && art({ title: a.name })),
       el("div", {}, el("h2", { tabIndex: -1 }, a.name),
         el("p", { className: "soft" }, [a.genre, ...KINDS.map(([k, name]) => { const n = a.albums.filter((x) => x.kind === k).length; return n && `${n} ${n === 1 ? name.slice(0, -1) : name}`.replace(/[AS](?=lbum|ingle)/, (c) => c.toLowerCase()); })].filter(Boolean).join(", ")))),
-    a.songs.length > 0 && el("section", { className: "part" }, el("div", { className: "parthead" }, el("h3", {}, "Popular songs"), playButtons(a.songs)), el("ul", { className: "rows wide" }, a.songs.map((s) => songRow(s, openSong, { note: s.year })))),
+    a.songs.length > 0 && el("section", { className: "part" }, el("div", { className: "parthead" }, el("h3", {}, "Popular songs"), playButtons(a.songs)), el("ul", { className: "rows wide" }, a.songs.slice(0, 12).map((s) => songRow(s, openSong, { note: s.year })))),
     ...KINDS.map(([kind, name]) => {
       const list = a.albums.filter((x) => x.kind === kind);
       return list.length > 0 && el("section", { className: "part" }, el("h3", {}, name), albumGrid(list, openAlbum));

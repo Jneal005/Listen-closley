@@ -25,10 +25,10 @@ export const keep = (song) => Object.fromEntries(KEPT.filter((k) => song[k] != n
 export const playlists = () => { const list = read("playlists", []); return Array.isArray(list) ? list : []; };
 export const playlist = (id) => playlists().find((p) => String(p.id) === String(id));
 export const savePlaylists = (list) => write("playlists", list);
-export function makePlaylist(name, songs = []) {
+export function makePlaylist(name, songs = [], from) { // from: the suggested playlist it was copied from
   let id = Date.now();
   while (playlist(id)) id++;
-  return savePlaylists([{ id, name, at: Date.now(), songs: songs.map(keep) }, ...playlists()]) ? id : null;
+  return savePlaylists([{ id, name, from, at: Date.now(), songs: songs.map(keep) }, ...playlists()]) ? id : null;
 }
 export function changePlaylist(id, edit) {
   const list = playlists(), p = list.find((x) => String(x.id) === String(id));
@@ -36,6 +36,11 @@ export function changePlaylist(id, edit) {
   edit(p); p.at = Date.now();
   return savePlaylists(list);
 }
+
+// ---- recent searches, used only for suggestions ----
+export const searches = () => { const list = read("searches", []); return Array.isArray(list) ? list : []; };
+export const addSearch = (q) => write("searches", [q, ...searches().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 20));
+export const forgetSearches = () => write("searches", []);
 
 // ---- which YouTube video belongs to a song ----
 const MONTH = 30 * 864e5; // YouTube's rules: look again after 30 days, unless the person chose the video

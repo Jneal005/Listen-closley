@@ -206,6 +206,43 @@ def test_covers_play_and_text_opens(page):
     assert page.problems == []
 
 
+def test_suggested_playlists(page):
+    page = page(playlists=[], searches=["quiet songs"], found_songs=[{"id": str(i), "at": 1, "mode": "listen", "fav": True, "times": 1, "song": song(f"Fav {i}")} for i in range(4)])
+    page.route("**/api/search?*", lambda r: r.fulfill(json={"songs": [song(f"Quiet {i}", "Cy") for i in range(8)]}))
+    page.route("**/api/artist?*", lambda r: r.fulfill(json={"id": 7, "name": "Ann", "genre": "Pop", "songs": [song(f"Ann {i}") for i in range(9)], "albums": []}))
+    page.route("**/api/charts?*", lambda r: r.fulfill(json={"songs": [song(f"Hit {i}", f"Star {i}") for i in range(20)]}))
+    page.route("**/api/mix?*", lambda r: r.fulfill(json={"songs": [song(f"Blue {i}", "Miles") for i in range(12)]} if "key=jazz-classics" in r.request.url else {"songs": []}))
+    lookups = []
+    page.on("request", lambda r: lookups.append(r.url) if "/api/youtube" in r.url else None)
+    view, mix, now = page.locator("#view-discover"), page.locator("#view-mix"), page.locator("#now b")
+    page.get_by_role("link", name="Discover").click()
+    for name in ("Your mix", "Ann mix", "Pop for you", "From your searches", "Your favorites", "Jazz classics", "Instrumentals", "Lo-fi beats"):
+        expect(view.get_by_role("button", name=f"Play {name}", exact=True)).to_be_visible()
+
+    # One made for you: open it, and add it all.
+    view.locator(".mixes .open", has_text="From your searches").click()
+    expect(mix.locator(".tracklist li")).to_have_count(8)
+    page.reload()
+    expect(mix.locator("h2")).to_have_text("From your searches")
+    mix.get_by_role("button", name="Add to my playlists").click()
+    assert len(saved(page)[0]["songs"]) == 8
+    mix.get_by_role("button", name="Open my copy").click()
+    expect(page.locator("#view-playlist h2")).to_have_text("From your searches")
+
+    # One of the set ones has its own address, and its cover plays it.
+    page.get_by_role("link", name="Discover").click()
+    view.get_by_role("button", name="Play Jazz classics").click()
+    expect(now).to_have_text("Blue 0")
+    view.locator(".mixes .open", has_text="Jazz classics").click()
+    assert page.url.endswith("#mix-jazz-classics")
+    page.reload()
+    expect(mix.locator(".tracklist li")).to_have_count(12)
+    mix.get_by_role("button", name="Add to my playlists").click()
+    assert [p["name"] for p in saved(page)] == ["Jazz classics", "From your searches"]
+    assert lookups == []
+    assert page.problems == []
+
+
 def test_paste_a_link_without_a_key(page):
     page = page(playlists=playlist("One"), settings={"playWith": "youtube"})
     page.evaluate("location.hash = '#playlist-5'")

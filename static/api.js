@@ -19,6 +19,9 @@ export const artistPage = (who) => get("/api/artist", who); // { id } or { name 
 export const albumPage = (id) => get("/api/album", { id });
 export const youtubeVideos = ({ title, artist }) => get("/api/youtube", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const songFromVideo = (id) => get("/api/youtube/song", { id });
+let mixes = null;
+export const mixList = () => (mixes ??= get("/mixes.json").catch((e) => { mixes = null; throw e; }));
+export const mixSongs = (key, country) => get("/api/mix", { key, country });
 export const topSongs = (country, genre) => get("/api/charts", genre ? { country, genre } : { country });
 
 export async function identify(clip, mode) {

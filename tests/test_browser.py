@@ -248,24 +248,23 @@ def test_discover(open_page):
     page.get_by_role("button", name="Play preview").click()
     page.go_back()
     expect(view.get_by_role("heading", name="Because you listened to Rae")).to_be_visible()
-    expect(view.get_by_role("heading", name="Popular in K-Pop")).to_be_visible()
+    expect(view.get_by_role("button", name="Play K-Pop for you")).to_be_visible()
+    expect(view.get_by_role("button", name="Play Rae mix")).to_be_visible()
 
     # A like counts for more, and songs already in the library aren't suggested.
     page.evaluate("s => localStorage.setItem('found-songs', JSON.stringify([{id: '1', at: 1, mode: 'saved', fav: true, times: 1, song: s}]))", song("Bo 0", "Bo", "Country"))
     page.reload()
-    expect(view.locator(".shelf h2").first).to_have_text("Because you liked Bo")
+    expect(view.locator(".shelf:not(.mixes) h2").first).to_have_text("Because you liked Bo")
     expect(view.get_by_role("heading", name="Picked for you")).to_be_visible()
     expect(view.get_by_role("heading", name="Latest from your artists")).to_be_visible()
     assert view.get_by_text("Bo 0", exact=True).count() == 0
-    titles = view.locator(".rows b, .shelf b").all_inner_texts()
+    titles = view.locator(".rows b, .shelf:not(.mixes) b").all_inner_texts()
     assert len(titles) == len(set(titles))
     assert "6" in asked and "51" in asked
 
-    view.get_by_role("button", name="Jazz").click()
-    expect(view.locator(".chips + div li")).to_have_count(20)
     page.get_by_role("link", name="Settings").click()
-    page.get_by_role("button", name="Forget played previews").click()
-    expect(page.get_by_role("button", name="Forget played previews")).to_have_count(0)
+    page.get_by_role("button", name="Forget plays and searches").click()
+    expect(page.get_by_role("button", name="Forget plays and searches")).to_have_count(0)
 
 
 def test_light_and_dark(open_page):

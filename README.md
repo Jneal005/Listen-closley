@@ -51,6 +51,9 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 - **Library:** every song you find, with favorites, search, sorting and a downloadable list.
 - **Discover:** suggestions from the songs you like, find and preview (a like counts most). They come from the same artists and
   the charts of the same styles. With none yet, it shows popular picks. The choosing happens in your browser.
+- **Suggested playlists:** Discover makes mixes from your library, playlists, plays and searches, and has a set for genres, moods and
+  niches (`static/mixes.json`: Apple chart numbers or lists of artists). They change daily, use no YouTube lookups until played, and
+  one button adds a whole one to your playlists.
 - **Playlists:** make them in the Library, or from the three dots next to any song. Edit, reorder, shuffle and queue songs.
 - **Add by link:** paste a YouTube link in the Library, or in a playlist's search box, and the song is saved with its title, artist and
   cover. It then plays that exact video.

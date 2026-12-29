@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import hmac
 import logging
+from datetime import date
 from typing import Literal
 from contextlib import asynccontextmanager
 from urllib.parse import unquote
@@ -22,6 +24,7 @@ from .recognizers import Mode, RecognizerError, build_chains
 
 log = logging.getLogger("uvicorn.error")
 MAX_BYTES = 4_000_000
+MIXES = {m["key"]: m for g in json.loads((ROOT / "static" / "mixes.json").read_text("utf-8"))["groups"] for m in g["mixes"]}
 SECONDS = {"listen": 10, "hum": 13}
 
 
@@ -162,6 +165,15 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         try:
             songs = await (catalog.genre_chart(country, genre) if genre else catalog.charts(country))
             return public({"songs": [present(c) for c in songs]})
+        except CatalogError:
+            return fail(503, "catalog", unavailable)
+
+    @app.get("/api/mix")
+    async def mix(key: str = Query(max_length=40), country: str = Query("us", pattern="^[a-z]{2}$")):
+        if key not in MIXES:
+            return fail(404, "not_found", "This playlist isn't here any more.")
+        try:
+            return public({"songs": [present(c) for c in await catalog.mix(MIXES[key], country, date.today().isoformat())]})
         except CatalogError:
             return fail(503, "catalog", unavailable)
 
