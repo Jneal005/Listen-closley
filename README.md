@@ -58,7 +58,7 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 - **Playlists:** make them in the Library, or from the three dots next to any song. Edit, reorder, shuffle and queue songs.
 - **Add by link:** paste a YouTube link in the Library, or in a playlist's search box, and the song is saved with its title, artist and
   cover. It then plays that exact video.
-- **Player:** an autoplay switch decides if the next song starts by itself. It plays any list with 30 second previews, full songs in YouTube's own player, or Apple Music's own player (full songs
+- **Player:** like the song or add it to a playlist while it plays. An autoplay switch decides if the next song starts by itself. It plays any list with 30 second previews, full songs in YouTube's own player, or Apple Music's own player (full songs
   for subscribers who sign in there). For automatic YouTube matches, set `YOUTUBE_API_KEY` (free, 100 song searches a day).
   Songs with no video play their preview instead. Without a key, paste a song's YouTube link once and it's remembered. YouTube's rules: its video stays visible and uncovered.
 - **Artists and albums:** press an artist's or album's name anywhere to see their songs, albums, EPs and singles.

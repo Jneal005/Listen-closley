@@ -22,7 +22,7 @@ export function showSong(root, song, { open, back, openArtist, openAlbum }) {
       ["Clip matched at", song.heard_at], ["Times found", entry?.times > 1 && String(entry.times)]].filter(([, v]) => v);
 
     const fav = el("button", { type: "button", className: "round", "aria-pressed": String(!!entry?.fav), "aria-label": "Favorite", on: { click: () => {
-      if (entry) store.change(song, (e) => ({ fav: !e.fav })); else store.add(song, "saved", true);
+      store.like(song);
       draw(more, loading);
       root.querySelector("[aria-label=Favorite]").focus();
     } } }, icon("heart"));
@@ -34,6 +34,7 @@ export function showSong(root, song, { open, back, openArtist, openAlbum }) {
     } } }, icon("trash"));
 
     rest = more;
+    root.redraw = () => draw(more, loading);
     if (!cover || shown !== song.art_url) { shown = song.art_url; cover = playArt(song, { click: () => dispatchEvent(new CustomEvent("playfrom", { detail: { song, list: [song, ...rest] } })) }); Object.assign(cover, { song, label: `${song.title} by ${song.artist}` }); }
     root.replaceChildren(
       backButton(back),

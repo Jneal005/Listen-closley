@@ -7,13 +7,19 @@ const KEY = "found-songs", LIMIT = 500;
 const same = (a, b) => a.title === b.title && a.artist === b.artist;
 
 export const all = () => { const list = read(KEY, []); return Array.isArray(list) ? list : []; };
-export const save = (list) => write(KEY, list.slice(0, LIMIT));
+export function save(list) { const ok = write(KEY, list.slice(0, LIMIT)); dispatchEvent(new Event("librarychange")); return ok; }
 export const find = (song) => all().find((e) => same(e.song, song));
 
 export function add(song, mode, fav = false) {
   const old = find(song);
   const entry = { id: old?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`, at: Date.now(), mode, song: { ...old?.song, ...song }, fav: old?.fav ?? fav, times: (old?.times ?? 0) + 1 };
   return save([entry, ...all().filter((e) => !same(e.song, song))]);
+}
+/** Likes a song, or takes the like back. Liked songs are kept in the library. */
+export function like(song) {
+  const old = find(song);
+  if (old) change(song, () => ({ fav: !old.fav })); else add(keep(song), "saved", true);
+  return !!find(song)?.fav;
 }
 export function change(song, edit) { save(all().map((e) => (same(e.song, song) ? { ...e, ...edit(e) } : e))); }
 export function remove(song) { save(all().filter((e) => !same(e.song, song))); }

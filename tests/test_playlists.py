@@ -433,3 +433,42 @@ def test_history(page):
     expect(body).to_contain_text("Nothing played yet")
     assert page.evaluate("localStorage.getItem('played-songs')") == "[]"
     assert page.problems == []
+
+
+@pytest.mark.parametrize("phone", [False, True])
+def test_like_and_add_from_the_player(page, phone):
+    page = page(phone=phone, playlists=[*playlist("One", "Two"), {"id": 6, "name": "Gym", "at": 1, "songs": []}])
+    library = lambda: page.evaluate("JSON.parse(localStorage.getItem('found-songs') ?? '[]').map((e) => [e.song.title, e.fav])")
+    page.evaluate("location.hash = '#playlist-5'")
+    page.get_by_role("button", name="Play", exact=True).first.click()
+    if phone:
+        page.get_by_role("button", name="Up next").click()
+    heart = page.locator("#player").get_by_role("button", name="Like this song")
+    heart.click()
+    expect(heart).to_have_attribute("aria-pressed", "true")
+    expect(heart).to_be_focused()
+    assert library() == [["One", True]]
+    heart.click()
+    expect(heart).to_have_attribute("aria-pressed", "false")
+    heart.click()
+
+    # Each song has its own heart, and the song's page agrees with it.
+    page.get_by_role("button", name="Next song").click()
+    expect(heart).to_have_attribute("aria-pressed", "false")
+    page.get_by_role("button", name="Previous song").click()
+    expect(heart).to_have_attribute("aria-pressed", "true")
+    page.locator("#now .open").click()
+    favorite = page.get_by_role("button", name="Favorite")
+    expect(favorite).to_have_attribute("aria-pressed", "true")
+    favorite.click()
+    if phone:
+        page.get_by_role("button", name="Up next").click()
+    expect(heart).to_have_attribute("aria-pressed", "false")
+    heart.click()
+    expect(favorite).to_have_attribute("aria-pressed", "true")
+
+    page.locator("#player").get_by_role("button", name="Add to playlist").click()
+    page.locator("#sheet .item", has_text="Gym").click()
+    assert [s["title"] for s in next(p for p in saved(page) if p["name"] == "Gym")["songs"]] == ["One"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.problems == []

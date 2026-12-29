@@ -222,6 +222,7 @@ export function mountPlayer() {
     act("nexttrack", next); act("previoustrack", previous);
     act("play", toggle); act("pause", pause);
   }
+  addEventListener("librarychange", () => { if (current()) drawNow(); });
   drawAll();
 }
 function drawAll() { drawNow(); drawRest(); dispatchEvent(new Event("playerchange")); }
@@ -241,7 +242,15 @@ function drawNow() {
   }
   document.body.dataset.sound = playing ? "on" : "off";
   dispatchEvent(new Event("soundchange"));
+  const liked = !!store.find(song)?.fav;
   $("now").replaceChildren(face,
+    el("div", { className: "keep" },
+      el("button", { type: "button", className: "outline", "aria-label": "Like this song", "aria-pressed": String(liked), on: { click: () => {
+        const on = store.like(song);
+        toast(on ? "Liked. It's in your library under Favorites." : "Like removed.");
+        dispatchEvent(new Event("playerlike"));
+      } } }, icon("heart"), liked ? "Liked" : "Like"),
+      el("button", { type: "button", className: "outline", "aria-label": "Add to playlist", on: { click: () => dispatchEvent(new CustomEvent("addsong", { detail: { ...song } })) } }, icon("plus"), "Add to playlist")),
     el("div", { className: "controls" },
       round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),

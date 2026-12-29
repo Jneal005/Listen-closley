@@ -9,7 +9,7 @@ import { showLibrary, showCharts, showSearch, showSettings, chartCountry } from 
 import { showMix } from "./mixes.js";
 import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent } from "./player.js";
-import { showPlaylist, songMenu } from "./playlists.js";
+import { showPlaylist, songMenu, addToPlaylist } from "./playlists.js";
 import { showArtist, showAlbum } from "./catalog.js";
 
 const TEXT = {
@@ -114,6 +114,11 @@ drawThemeButton();
 // ---- the player and song menus ----
 mountPlayer();
 addEventListener("songmenu", (e) => songMenu([e.detail], { openSong }));
+addEventListener("addsong", (e) => addToPlaylist([e.detail]));
+addEventListener("playerlike", () => { // the page behind shows the same heart
+  const { view } = document.body.dataset;
+  if (view === "library") showLibrary($("view-library"), links); else if (view === "song") $("view-song").redraw?.();
+});
 addEventListener("opensong", (e) => { document.body.classList.remove("player-open"); openSong(e.detail); });
 addEventListener("playerstart", stopPreview); // one sound at a time
 addEventListener("previewstart", pause);
