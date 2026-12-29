@@ -544,3 +544,33 @@ def test_thumbs_steer_discover(page):
     page.get_by_role("button", name="Forget thumbs up and down").click()
     assert page.evaluate("localStorage.getItem('ratings')") == "[]"
     assert page.problems == []
+
+
+def test_instrumentals(page):
+    page = page(finder=True, playlists=playlist("One", "Two"))
+    asked = []
+    def find(route):
+        asked.append(route.request.url)
+        route.fulfill(json={"videos": [{"id": "blocked-one", "name": "One (Karaoke)", "channel": "K"}, {"id": "instr-video", "name": "One (Instrumental)", "channel": "Ann"}] if "title=One" in route.request.url else []})
+    page.route("**/api/instrumental?*", find)
+    page.route("**/api/youtube?*", lambda r: r.fulfill(json={"ids": ["aaaaaaaaaaa"]}))
+    page.evaluate("location.hash = '#playlist-5'")
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    now, press = page.locator("#now b"), page.locator("#player").get_by_role("button", name="Instrumental", exact=True)
+    press.click()
+    expect(now).to_have_text("One (Instrumental)")
+    page.wait_for_function("() => self.videos.at(-1) === 'instr-video'")  # the first one was blocked
+    expect(press).to_have_count(0)  # it already is one
+    page.locator("#now .open").click()
+    expect(page.locator("#view-song h2").first).to_have_text("One (Instrumental)")
+    expect(page.get_by_text("Play preview")).to_have_count(0)  # that would have vocals
+    page.evaluate("fakeVideo.set(0)")
+    expect(now).to_have_text("Two")  # the list goes on
+
+    # None found: say so, and keep playing.
+    count = page.evaluate("self.videos.length")
+    press.click()
+    expect(page.locator("#toast")).to_have_text('No instrumental of "Two" was found.')
+    expect(now).to_have_text("Two")
+    assert page.evaluate("self.videos.length") == count and len(asked) == 2
+    assert page.problems == []

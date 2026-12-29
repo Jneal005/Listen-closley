@@ -94,3 +94,16 @@ def test_only_video_ids_are_accepted(start):
     c, asked = start()
     assert c.get("/api/youtube/song?id=../../../etc").status_code == 422
     assert asked == []
+
+
+def test_an_instrumental_is_only_one_that_says_so(start):
+    c, asked = start(body={"items": [
+        video("plain", "Ann Lee - Hey (Official Video)", "Ann Lee"), video("karaoke", "Hey - Ann Lee (Karaoke Version)", "Sing King"),
+        video("other", "Ann Lee - Something (Instrumental)", "Ann Lee"), video("fan", "Ann Lee - Hey (Instrumental)", "Beats"),
+        video("stranger", "Bob - Hey (Instrumental)", "Bob"), video("piano", "Hey - Ann Lee (Piano Instrumental Cover)", "Keys"), video("official", "Hey (Instrumental)", "Ann Lee - Topic")]})
+    r = c.get("/api/instrumental?title=Hey (feat. Zed)&artist=Ann Lee")
+    assert [v["id"] for v in r.json()["videos"]] == ["official", "fan", "karaoke", "piano"]
+    assert asked[0].url.params["q"] == "Ann Lee Hey instrumental"
+    c, _ = start(body={"items": [video("plain", "Ann Lee - Hey", "Ann Lee")]})
+    assert c.get("/api/instrumental?title=Hey&artist=Ann Lee").json() == {"videos": []}
+    assert c.get("/api/instrumental?title=Hey", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403

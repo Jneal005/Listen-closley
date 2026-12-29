@@ -6,7 +6,8 @@ import { $, el, icon, art, playArt, button, toast } from "./ui.js";
 import * as store from "./store.js";
 import { thumbs } from "./ratings.js";
 import { videoIn } from "./links.js";
-import { songDetails, youtubeVideos } from "./api.js";
+import { instrumentalButton } from "./instrumental.js";
+import { instrumentals, songDetails, youtubeVideos } from "./api.js";
 
 const WAYS = { preview: "Previews", youtube: "YouTube", apple: "Apple Music" };
 const NOTES = {
@@ -24,6 +25,7 @@ const way = () => (store.settings.playWith in WAYS ? store.settings.playWith : f
 export const current = () => (at >= 0 ? queue[at] : null);
 export const isCurrent = (song) => current()?.title === song.title && current()?.artist === song.artist;
 export function setFinder(on) { finder = on; }
+export const canFind = () => finder;
 
 // ---- the list ----
 const copy = (songs) => songs.map((s) => ({ ...s }));
@@ -34,6 +36,12 @@ export function playSongs(songs, start = 0, { shuffle = false } = {}) {
   queue = shuffle ? mix(copy(songs)) : copy(songs);
   misses = 0;
   play(start);
+}
+/** Plays a song right away; what was coming up follows it. */
+export function playNow(song) {
+  if (at < 0) return playSongs([song]);
+  queue.splice(at + 1, 0, { ...song });
+  play(at + 1);
 }
 export function queueSong(song, soon) {
   if (at < 0) return playSongs([song]);
@@ -52,7 +60,7 @@ async function play(i) {
   audio.pause();
   playing = false;
   drawAll();
-  const how = way();
+  const how = song.instrumental ? "youtube" : way(); // only YouTube has these
   if (how !== "youtube") clearStage(); else video?.pauseVideo?.();
   if (how === "preview" ? !song.preview_url : how === "apple" && !song.links?.apple_music?.direct) {
     await fillIn(song);
@@ -133,11 +141,14 @@ const youtubeScript = () => (script ??= new Promise((done, fail) => {
 async function playYouTube(song, mine) {
   let ids = store.videosFor(song), problem = "";
   if (!ids.length && finder) {
-    try { ({ ids } = await youtubeVideos(song)); if (ids.length) store.saveVideos(song, ids); } catch (e) { problem = e instanceof TypeError || e.name === "TimeoutError" ? "Couldn't reach the server." : e.message; ids = []; }
+    try {
+      ids = song.instrumental ? (await instrumentals({ ...song, title: song.title.replace(/ \(Instrumental\)$/, "") })).videos.map((v) => v.id) : (await youtubeVideos(song)).ids;
+      if (ids.length) store.saveVideos(song, ids); } catch (e) { problem = e instanceof TypeError || e.name === "TimeoutError" ? "Couldn't reach the server." : e.message; ids = []; }
     if (turn !== mine) return;
   }
   // Without a full song, play the preview so the list keeps going. Links are only asked for when the server can't search.
   const instead = async (why) => {
+    if (song.instrumental) return clearStage(), skip(song, why || "No instrumental was found."); // the preview has vocals
     if (!finder) return askForLink(song, why);
     clearStage();
     if (!song.preview_url) await fillIn(song);
@@ -263,7 +274,7 @@ function drawNow() {
         dispatchEvent(new Event("playerlike"));
       } } }, icon("heart"), liked ? "Liked" : "Like"),
       el("button", { type: "button", className: "outline", "aria-label": "Add to playlist", on: { click: () => dispatchEvent(new CustomEvent("addsong", { detail: { ...song } })) } }, icon("plus"), "Add to playlist"),
-      thumbs(song, { text: true })),
+      thumbs(song, { text: true }), instrumentalButton(song) || ""),
     el("div", { className: "controls" },
       round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),

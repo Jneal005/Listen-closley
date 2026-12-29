@@ -76,17 +76,32 @@ async def song_from_video(client: httpx.AsyncClient, catalog: Catalog, video: st
 class YouTube:
     def __init__(self, client: httpx.AsyncClient, key: str):
         self.client, self.key = client, key
-        self.saved: dict[tuple[str, str], tuple[float, list[str]]] = {}
+        self.saved: dict[str, tuple[float, list]] = {}
 
     async def find(self, title: str, artist: str) -> list[str]:
         """Video ids, best first."""
-        about = (title.casefold(), artist.casefold())
+        def choose(videos: list[dict]) -> list[str]:
+            found = [(rank(v["snippet"], title, artist), i, v["id"]["videoId"]) for i, v in enumerate(videos)]
+            return [video for _, _, video in sorted(found)][:4]
+        return await self._search(f"{artist} {title}", choose)
+
+    async def instrumental(self, title: str, artist: str) -> list[dict]:
+        """Existing versions without vocals, best first. Empty if there's none: a close guess would play the wrong thing."""
+        def choose(videos: list[dict]) -> list[dict]:
+            ranked = [(instrumental_rank(v["snippet"], title, artist), i) for i, v in enumerate(videos)]
+            best = [videos[i] for points, i in sorted(r for r in ranked if r[0] is not None)][:4]
+            return [{"id": v["id"]["videoId"], "name": html.unescape(v["snippet"].get("title") or ""), "channel": html.unescape(v["snippet"].get("channelTitle") or "")} for v in best]
+        plain = re.sub(r"\s*[(\[].*?[)\]]", "", title).strip() or title
+        return await self._search(f"{artist} {plain} instrumental", choose)
+
+    async def _search(self, words: str, choose) -> list:
+        about = words.casefold()
         hit = self.saved.get(about)
         if hit and time.monotonic() - hit[0] < KEEP_SECONDS:
             return hit[1]
         try:
             r = await self.client.get(SEARCH, timeout=10, headers={"X-Goog-Api-Key": self.key}, params={
-                "part": "snippet", "type": "video", "videoEmbeddable": "true", "videoCategoryId": "10", "maxResults": 8, "q": f"{artist} {title}"})
+                "part": "snippet", "type": "video", "videoEmbeddable": "true", "videoCategoryId": "10", "maxResults": 8, "q": words})
             body = r.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise YouTubeError("youtube_down", "YouTube isn't answering right now. Try again in a minute.") from exc
@@ -95,9 +110,7 @@ class YouTube:
             if r.status_code == 429 or reasons & {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"}:
                 raise YouTubeError("youtube_limit", "Today's 100 free YouTube searches are used up. Songs that were already found still play.")
             raise YouTubeError("youtube_key", "YouTube didn't accept the server's key.")
-        found = [(rank(v["snippet"], title, artist), i, v["id"]["videoId"])
-                 for i, v in enumerate(body.get("items", [])) if v.get("id", {}).get("videoId") and v.get("snippet")]
-        ids = [video for _, _, video in sorted(found)][:4]
+        ids = choose([v for v in body.get("items", []) if v.get("id", {}).get("videoId") and v.get("snippet")])
         if len(self.saved) >= KEEP_ITEMS:
             self.saved.pop(next(iter(self.saved)))
         self.saved[about] = (time.monotonic(), ids)
@@ -112,3 +125,19 @@ def rank(snippet: dict, title: str, artist: str) -> int:
     points = 0 if wanted in name else 6
     points += 0 if who and (who in channel or who.replace(" ", "") in channel.replace(" ", "")) else 2 if who in name else 5
     return points + sum(4 for w in UNWANTED if re.search(rf"\b{w}\b", name) and w not in words(title))
+
+
+def instrumental_rank(snippet: dict, title: str, artist: str) -> int | None:
+    """Lower is better. None unless the name says it's this song without vocals."""
+    name, channel = words_in(snippet.get("title")), words_in(snippet.get("channelTitle"))
+    wanted, who = words_in(re.sub(r"[(\[].*?[)\]]", "", title)) or words_in(title), words_in(re.split(r",|&|feat", artist)[0])
+    if not wanted or f" {wanted} " not in f" {name} " or not re.search(r"\b(instrumentals?|karaoke|backing track|no vocals|without vocals)\b", name):
+        return None
+    ours = who and (f" {who} " in f" {name} {channel} " or who.replace(" ", "") in channel.replace(" ", ""))
+    if who and not ours and len(wanted.split()) < 3:  # "Hello (Instrumental)" by someone else could be another song
+        return None
+    points = 0 if re.search(r"\binstrumentals?\b", name) else 3  # karaoke videos often add a guide tune
+    points += 0 if who and who.replace(" ", "") in channel.replace(" ", "") else 1 if re.search(r"\bofficial\b", name) else 2
+    points += 0 if ours else 3
+    asked = words_in(title)
+    return points + sum(4 for w in ("cover", "live", "reaction", "remix", "sped up", "slowed", "nightcore", "8d", "tutorial", "lesson", "piano", "guitar", "type beat") if re.search(rf"\b{w}\b", name) and w not in asked)

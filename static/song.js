@@ -2,6 +2,7 @@
 import { el, icon, playArt, backButton, shelf, toast, undoable } from "./ui.js";
 import { playSongs } from "./player.js";
 import { addToPlaylist } from "./playlists.js";
+import { instrumentalButton } from "./instrumental.js";
 import { thumbs } from "./ratings.js";
 import * as store from "./store.js";
 import { songDetails } from "./api.js";
@@ -45,7 +46,7 @@ export function showSong(root, song, { open, back, openArtist, openAlbum }) {
           el("h2", { tabIndex: -1 }, song.title),
           el("button", { type: "button", className: "artist", "aria-label": `${song.artist}, see artist`, on: { click: () => openArtist(song.artist_id ? { id: song.artist_id } : { name: song.artist }) } }, song.artist, el("small", {}, "See artist")),
           el("div", { className: "tools" }, fav, el("button", { type: "button", className: "round", "aria-label": "Add to a playlist", on: { click: () => addToPlaylist([song]) } }, icon("plus")), thumbs(song), share, del),
-          el("div", { className: "playbuttons" }, el("button", { type: "button", className: "solid", on: { click: () => playSongs([song, ...more]) } }, icon("play"), "Play song")),
+          el("div", { className: "playbuttons" }, el("button", { type: "button", className: "solid", on: { click: () => playSongs([song, ...more]) } }, icon("play"), "Play song"), instrumentalButton(song)),
           song.preview_url ? preview(song) : loading ? el("p", { className: "soft" }, "Loading details…") : null,
           el("div", { className: "links" }, link(first), Object.keys(SERVICES).filter((k) => k !== first).map((k) => link(k))),
           facts.length > 0 && el("dl", {}, facts.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v)))),
@@ -56,6 +57,8 @@ export function showSong(root, song, { open, back, openArtist, openAlbum }) {
 
   draw([], true);
   root.querySelector("h2").focus({ preventScroll: true });
+  // An instrumental would get the details and preview of the song with vocals.
+  if (song.instrumental) return draw();
   songDetails(song).then(({ song: found, more }) => {
     if (found) {
       // Keep what the recognizer said and fill in what it didn't.

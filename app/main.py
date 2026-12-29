@@ -185,17 +185,28 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         except CatalogError:
             return fail(503, "catalog", unavailable)
 
-    @app.get("/api/youtube")
-    async def videos(request: Request, title: str = Query(min_length=1, max_length=200), artist: str = Query("", max_length=200)):
+    async def look_up(request: Request, find):
         if not youtube:
             return fail(503, "not_set_up", "Finding songs on YouTube isn't switched on yet.")
         if request.headers.get("sec-fetch-site") == "cross-site":  # keeps other websites off the free daily searches
             return fail(403, "forbidden", "Not allowed.")
         try:
-            return public({"ids": await youtube.find(title, artist)})
+            return public(await find())
         except YouTubeError as exc:
             log.warning("youtube: %s", exc.message)
             return fail(503, exc.code, exc.message)
+
+    @app.get("/api/youtube")
+    async def videos(request: Request, title: str = Query(min_length=1, max_length=200), artist: str = Query("", max_length=200)):
+        async def find():
+            return {"ids": await youtube.find(title, artist)}
+        return await look_up(request, find)
+
+    @app.get("/api/instrumental")
+    async def instrumental(request: Request, title: str = Query(min_length=1, max_length=200), artist: str = Query("", max_length=200)):
+        async def find():
+            return {"videos": await youtube.instrumental(title, artist)}
+        return await look_up(request, find)
 
     @app.get("/api/youtube/song")
     async def pasted(video: str = Query(alias="id", pattern=r"^[\w-]{11}$")):

@@ -26,7 +26,7 @@ export function remove(song) { save(all().filter((e) => !same(e.song, song))); }
 
 // ---- playlists ----
 export const songKey = (s) => `${s.title}\n${s.artist}`.toLowerCase();
-const KEPT = ["title", "artist", "album", "year", "art_url", "genre", "seconds", "preview_url", "artist_id", "album_id", "links"];
+const KEPT = ["title", "artist", "album", "year", "art_url", "genre", "seconds", "preview_url", "artist_id", "album_id", "links", "instrumental"];
 export const keep = (song) => Object.fromEntries(KEPT.filter((k) => song[k] != null).map((k) => [k, song[k]]));
 export const playlists = () => { const list = read("playlists", []); return Array.isArray(list) ? list : []; };
 export const playlist = (id) => playlists().find((p) => String(p.id) === String(id));
