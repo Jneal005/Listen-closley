@@ -1,6 +1,7 @@
 // Suggestions from what the person liked, found and played. The choosing happens
 // here in the browser; the server is only asked for artists and charts.
 import { el, shelf, albumGrid, songRow } from "./ui.js";
+import { playButtons } from "./player.js";
 import { load } from "./catalog.js";
 import { artistPage, topSongs } from "./api.js";
 import * as store from "./store.js";
@@ -91,7 +92,7 @@ export function showDiscover(root, { openSong, openAlbum }, country) {
     const seen = new Set();
     const albums = artists.flatMap((a) => (a.page?.albums ?? []).slice(0, Math.ceil(8 / artists.length))).filter((a) => !seen.has(a.id) && seen.add(a.id)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
     return [
-      mix.length > 0 && el("section", { className: "part" }, el("h3", {}, "Picked for you"), el("ul", { className: "rows wide" }, mix.map((s) => songRow(s, openSong, { note: s.year })))),
+      mix.length > 0 && el("section", { className: "part" }, el("div", { className: "parthead" }, el("h3", {}, "Picked for you"), playButtons(mix)), el("ul", { className: "rows wide" }, mix.map((s) => songRow(s, openSong, { note: s.year })))),
       ...artists.map((a) => row(`Because you ${a.liked ? "liked" : "listened to"} ${a.page?.name ?? a.name}`, take(a.page?.songs ?? [], 12))),
       albums.length > 0 && el("section", { className: "part" }, el("h3", {}, "Latest from your artists"), albumGrid(albums, openAlbum, true)),
       ...charts.map(([[, name], songs]) => row(`Popular in ${name}`, take(songs, 12))), styles];

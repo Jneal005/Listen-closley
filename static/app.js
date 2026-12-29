@@ -6,6 +6,8 @@ import { loadConfig, identify, passcode, topSongs } from "./api.js";
 import { showSong, stopPreview, key } from "./song.js";
 import { showLibrary, showCharts, showSearch, showSettings, chartCountry } from "./views.js";
 import { showDiscover } from "./discover.js";
+import { mountPlayer, setFinder, pause } from "./player.js";
+import { showPlaylist, songMenu } from "./playlists.js";
 import { showArtist, showAlbum } from "./catalog.js";
 
 const TEXT = {
@@ -32,6 +34,7 @@ const links = {
   openSong: (song) => visit("#song", { song }),
   openArtist: (who) => visit(who.id ? `#artist-${who.id}` : "#artist", { artist: who }),
   openAlbum: ({ id }) => visit(`#album-${id}`, {}),
+  openPlaylist: (id) => visit(`#playlist-${id}`, {}),
   back: () => history.back(),
 };
 const { openSong } = links;
@@ -45,20 +48,21 @@ function visit(hash, data) {
 function go() {
   const here = history.state ?? {}, [, name, id] = location.hash.match(/^#([a-z]+)(?:-(\d+))?$/) ?? [];
   const who = id ? { id } : here.artist;
-  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || (name === "album" && id) ? name : "listen";
+  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist") && id) ? name : "listen";
   stopPreview();
   document.body.dataset.view = view;
-  for (const part of [...Object.keys(VIEWS), "song", "artist", "album"]) $(`view-${part}`).hidden = part !== view;
+  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   const root = $(`view-${view}`), back = here.inside ? links.back : () => { location.hash = "#listen"; };
   if (view === "listen") { showLatest(); showPopular(); draw(); }
   if (view === "discover") showDiscover(root, links, chartCountry());
-  if (view === "library") showLibrary(root, openSong);
+  if (view === "library") showLibrary(root, links);
   if (view === "charts") showCharts(root, openSong);
   if (view === "search") showSearch(root, links, here.q);
   if (view === "settings") showSettings(root);
   if (view === "artist") showArtist(root, who, { ...links, back });
   if (view === "album") showAlbum(root, id, { ...links, back });
+  if (view === "playlist") showPlaylist(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#library"; } });
   if (view === "song") { root.dataset.song = key(here.song); showSong(root, here.song, { ...links, open: openSong, back }); }
   scrollTo(0, 0);
   if (here.y) returnTo(here.y, performance.now() + 2500);
@@ -101,6 +105,17 @@ $("theme").addEventListener("click", () => {
 addEventListener("themechange", drawThemeButton);
 drawThemeButton();
 
+// ---- the player and song menus ----
+mountPlayer();
+addEventListener("songmenu", (e) => songMenu([e.detail], { openSong }));
+addEventListener("opensong", (e) => { document.body.classList.remove("player-open"); openSong(e.detail); });
+addEventListener("playerstart", stopPreview); // one sound at a time
+addEventListener("previewstart", pause);
+const redraw = () => { if (document.body.dataset.view === "playlist") $("view-playlist").redraw?.(); };
+addEventListener("playerchange", redraw);
+addEventListener("playlistschange", () => { redraw(); if (document.body.dataset.view === "library") showLibrary($("view-library"), links); });
+$("sheet").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
 // ---- finding a song ----
 
 function setState(next) {
@@ -123,6 +138,7 @@ async function start() {
   abort = new AbortController();
   unsent = null;
   stopPreview();
+  pause(); // so the microphone hears the room, not this app
   $("result").hidden = true;
   let tries = mode === "listen" && store.settings.keepTrying ? 3 : 1;
   try {
@@ -274,6 +290,7 @@ go();
 try {
   config = await loadConfig();
   document.title = config.name;
+  setFinder(config.youtube);
   mountLogo($("name"), config.name);
   if (state === "idle") setState("idle");
 } catch {

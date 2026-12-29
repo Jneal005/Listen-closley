@@ -17,6 +17,7 @@ export const songDetails = ({ title, artist }) => get("/api/song", { title: titl
 export const search = (q, kind) => get("/api/search", { q, kind });
 export const artistPage = (who) => get("/api/artist", who); // { id } or { name }
 export const albumPage = (id) => get("/api/album", { id });
+export const youtubeVideos = ({ title, artist }) => get("/api/youtube", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const topSongs = (country, genre) => get("/api/charts", genre ? { country, genre } : { country });
 
 export async function identify(clip, mode) {

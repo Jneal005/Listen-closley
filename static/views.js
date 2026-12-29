@@ -1,16 +1,42 @@
 // Library, charts, search and settings.
-import { el, button, icon, songRow, undoable, toast, failed } from "./ui.js";
+import { el, button, icon, songRow, moreButton, albumGrid, undoable, toast, failed } from "./ui.js";
+import { playlistWall } from "./playlists.js";
+import { playButtons } from "./player.js";
 import { showSearchResults } from "./catalog.js";
 import * as store from "./store.js";
 import { topSongs } from "./api.js";
 
 // ---- library ----
-const look = { words: "", show: "all", sort: "new" };
+const look = { words: "", show: "all", sort: "new", tab: "songs" };
+const TABS = { songs: "Songs", playlists: "Playlists", artists: "Artists", albums: "Albums" };
 
-export function showLibrary(root, open) {
+export function showLibrary(root, links) {
+  const body = el("div", { className: "librarybody" });
+  const fill = () => {
+    if (look.tab === "playlists") return playlistWall(body, links.openPlaylist);
+    if (look.tab === "songs") return showSongs(body, links.openSong);
+    // Artists and albums of the songs in the library and in playlists.
+    const songs = [...store.all().map((e) => e.song), ...store.playlists().flatMap((p) => p.songs)], groups = new Map();
+    const artists = look.tab === "artists";
+    for (const s of songs) {
+      const name = artists ? s.artist : s.album, id = `${name}\n${artists ? "" : s.artist}`.toLowerCase();
+      if (name && (artists || s.album_id)) groups.set(id, { ...(groups.get(id) ?? s), n: (groups.get(id)?.n ?? new Set()).add(store.songKey(s)) });
+    }
+    const list = [...groups.values()].sort((a, b) => (artists ? a.artist.localeCompare(b.artist) : a.album.localeCompare(b.album)));
+    if (!list.length) return body.replaceChildren(el("div", { className: "panel" }, el("h3", {}, artists ? "No artists yet" : "No albums yet"), el("p", {}, "They show up here once you find a song or add one to a playlist.")));
+    if (!artists) return body.replaceChildren(albumGrid(list.map((s) => ({ ...s, id: s.album_id, title: s.album.replace(/ - (Single|EP)$/, "") })), links.openAlbum, true));
+    body.replaceChildren(el("ul", { className: "rows wide" }, list.map((s) => songRow({ ...s, title: s.artist, artist: `${s.n.size} ${s.n.size === 1 ? "song" : "songs"}` }, () => links.openArtist(s.artist_id ? { id: s.artist_id } : { name: s.artist }), { extra: false }))));
+  };
+  root.replaceChildren(el("h2", { className: "title" }, "Library"),
+    el("div", { className: "switch tabs", role: "radiogroup", "aria-label": "Show in library" }, Object.entries(TABS).map(([value, text]) =>
+      el("label", {}, el("input", { type: "radio", name: "tab", value, checked: look.tab === value, on: { change: () => { look.tab = value; fill(); } } }), el("span", {}, text)))), body);
+  fill();
+}
+
+function showSongs(root, open) {
   const list = store.all();
   if (!list.length) {
-    root.replaceChildren(el("h2", { className: "title" }, "Library"),
+    root.replaceChildren(
       el("div", { className: "panel" }, el("h3", {}, "No songs yet"), el("p", {}, "Every song you find is saved here, on this device only."),
         el("a", { href: "#listen", className: "solid" }, "Find a song")));
     return;
@@ -32,7 +58,7 @@ export function showLibrary(root, open) {
       groups.set(g, [...(groups.get(g) ?? []), e]);
     }
     rows.replaceChildren(...[...groups].map(([name, entries]) => el("section", {}, name && el("h3", {}, name),
-      el("ul", { className: "rows wide" }, entries.map((e) => songRow(e.song, open, { extra: heart(e) }))))));
+      el("ul", { className: "rows wide" }, entries.map((e) => songRow(e.song, open, { extra: el("div", { className: "moves" }, heart(e), moreButton(e.song)) }))))));
     if (!found.length) rows.replaceChildren(el("p", { className: "soft" }, look.show === "fav" && !words ? "No favorites yet. Press the heart next to a song to add it." : "No songs match."));
   }
   function heart(e) {
@@ -43,7 +69,6 @@ export function showLibrary(root, open) {
     return b;
   }
   root.replaceChildren(
-    el("h2", { className: "title" }, "Library"),
     el("p", { className: "soft" }, `${list.length} ${list.length === 1 ? "song" : "songs"}${most > 1 ? `, ${most} of them by ${artist}` : ""}.`),
     el("div", { className: "bar" },
       el("input", { type: "search", id: "library-words", placeholder: "Search your songs", "aria-label": "Search your songs", value: look.words, on: { input: (ev) => { look.words = ev.target.value; fill(); } } }),
@@ -51,7 +76,7 @@ export function showLibrary(root, open) {
       select("Sort by", [["new", "Newest first"], ["title", "Title"], ["artist", "Artist"]], look.sort, (v) => { look.sort = v; fill(); })),
     rows,
     el("div", { className: "row" }, button("Save list as a file", () => exportList(list), "quiet"),
-      button("Delete all", () => { const before = store.all(); store.save([]); showLibrary(root, open); undoable("All songs deleted.", () => { store.save(before); showLibrary(root, open); }); }, "quiet")));
+      button("Delete all", () => { const before = store.all(); store.save([]); showSongs(root, open); undoable("All songs deleted.", () => { store.save(before); showSongs(root, open); }); }, "quiet")));
   fill();
 }
 
@@ -85,7 +110,7 @@ export async function showCharts(root, open) {
       select("Country", COUNTRIES.map((c) => [c, places.of(c.toUpperCase())]), country, (v) => { store.set("country", v); showCharts(root, open); })), body);
   try {
     const { songs } = await topSongs(country);
-    body.replaceChildren(songs.length ? el("ol", { className: "rows ranked wide" }, songs.map((s, i) => songRow(s, open, { rank: i + 1 }))) : el("p", {}, "There's no chart for this country."));
+    body.replaceChildren(songs.length ? el("div", {}, playButtons(songs), el("ol", { className: "rows ranked wide" }, songs.map((s, i) => songRow(s, open, { rank: i + 1 })))) : el("p", {}, "There's no chart for this country."));
   } catch (e) { body.replaceChildren(failed(e, () => showCharts(root, open))); }
 }
 
@@ -128,7 +153,10 @@ export function showSettings(root) {
     !installed && el("div", { className: "panel" }, el("h3", {}, "Put Listen on your home screen"), el("p", {}, "It opens full screen, like an app."), button("Install", install)),
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. The clip goes to a song service to be matched and isn't kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
-      el("p", {}, "Your library and settings stay in this browser. Song names and search words go to Apple's catalogue to get covers, previews, charts and suggestions."),
+      el("p", {}, "Your library, playlists and settings stay in this browser. Song names and search words go to Apple's catalogue to get covers, previews, charts and suggestions."),
         el("p", {}, "Discover uses your library and the previews you've played. That list also stays in this browser."),
+        el("p", {}, "Full songs play in YouTube's or Apple Music's own player, and only if you choose them. They then see that you're playing, as on their own sites. YouTube's player falls under ",
+          el("a", { href: "https://www.youtube.com/t/terms", target: "_blank", rel: "noopener noreferrer" }, "YouTube's terms"), " and ",
+          el("a", { href: "https://policies.google.com/privacy", target: "_blank", rel: "noopener noreferrer" }, "Google's privacy policy"), "."),
         store.played().length > 0 && button("Forget played previews", () => { store.forgetPlayed(); showSettings(root); toast("Played previews forgotten."); }, "outline"))));
 }

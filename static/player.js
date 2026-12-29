@@ -1,0 +1,245 @@
+// Plays a list of songs, one after another. Three ways to play, each on its own:
+//   preview: Apple's 30 second previews
+//   youtube: full songs in YouTube's own player, which must stay visible
+//   apple:   Apple Music's own player; full songs for subscribers who sign in there
+import { $, el, icon, art, button, toast } from "./ui.js";
+import * as store from "./store.js";
+import { songDetails, youtubeVideos } from "./api.js";
+
+const WAYS = { preview: "Previews", youtube: "YouTube", apple: "Apple Music" };
+const NOTES = {
+  preview: "30 seconds of each song, provided courtesy of iTunes.",
+  youtube: "Full songs, free. YouTube may show ads.",
+  apple: "Full songs if you sign in to Apple Music in the player and have a subscription, otherwise 30 seconds. Press Next for the next song.",
+};
+const audio = new Audio();
+let queue = [], at = -1, turn = null, playing = false, repeat = false, misses = 0;
+let finder = false; // can the server look up YouTube videos?
+let video = null; // YouTube's player, once it's on the page
+
+const way = () => (store.settings.playWith in WAYS ? store.settings.playWith : finder ? "youtube" : "preview");
+export const current = () => (at >= 0 ? queue[at] : null);
+export const isCurrent = (song) => current()?.title === song.title && current()?.artist === song.artist;
+export function setFinder(on) { finder = on; }
+
+// ---- the list ----
+const copy = (songs) => songs.map((s) => ({ ...s }));
+const mix = (list) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+
+export function playSongs(songs, start = 0, { shuffle = false } = {}) {
+  if (!songs.length) return;
+  queue = shuffle ? mix(copy(songs)) : copy(songs);
+  misses = 0;
+  play(start);
+}
+export function queueSong(song, soon) {
+  if (at < 0) return playSongs([song]);
+  queue.splice(soon ? at + 1 : queue.length, 0, { ...song });
+  toast(soon ? "Playing next." : "Added to the end of the queue.");
+  drawRest();
+}
+export const playButtons = (songs) => el("div", { className: "playbuttons" },
+  el("button", { type: "button", className: "solid", on: { click: () => playSongs(songs) } }, icon("play"), "Play"),
+  el("button", { type: "button", className: "outline", on: { click: () => playSongs(songs, 0, { shuffle: true }) } }, icon("shuffle"), "Shuffle"));
+
+// ---- playing ----
+async function play(i) {
+  const mine = (turn = Symbol()), song = queue[(at = i)];
+  dispatchEvent(new Event("playerstart"));
+  audio.pause();
+  playing = false;
+  drawAll();
+  const how = way();
+  if (how !== "youtube") clearStage(); else video?.pauseVideo?.();
+  if (how === "preview" ? !song.preview_url : how === "apple" && !song.links?.apple_music?.direct) {
+    try {
+      const { song: found } = await songDetails(song);
+      if (found) { const { title, artist } = song; Object.assign(song, found, { title, artist }); }
+    } catch { /* handled below as a song that can't be played */ }
+    if (turn !== mine) return;
+    drawAll();
+  }
+  if (how === "preview") return playPreview(song, mine);
+  if (how === "apple") return playApple(song);
+  return playYouTube(song, mine);
+}
+function skip(song, why) {
+  if (++misses >= queue.length) { misses = 0; audio.pause(); playing = false; drawNow(); toast(`${why} Nothing else in the list can be played this way.`); return; }
+  toast(`${why} Skipping "${song.title}".`);
+  next();
+}
+export function next() {
+  if (at + 1 < queue.length) play(at + 1);
+  else if (repeat && queue.length) play(0);
+  else { playing = false; drawNow(); }
+}
+function previous() {
+  if (way() === "preview" && audio.currentTime > 4) { audio.currentTime = 0; return; }
+  play(Math.max(0, at - 1));
+}
+export function pause() {
+  audio.pause();
+  video?.pauseVideo?.();
+  if (way() === "apple" && $("stage").firstChild) { clearStage(); playing = false; drawNow(); } // Apple's player can't be paused from here
+}
+function toggle() {
+  if (playing) return pause();
+  if (way() === "preview" && audio.src && audio.src === current()?.preview_url && !audio.ended) return audio.play().catch(() => {});
+  if (way() === "youtube" && video?.getPlayerState?.() === 2) return video.playVideo();
+  play(at);
+}
+function close() {
+  turn = null; queue = []; at = -1; playing = false;
+  audio.pause(); audio.removeAttribute("src"); clearStage();
+  document.body.classList.remove("player-open");
+  drawAll();
+}
+
+// ---- previews ----
+function playPreview(song, mine) {
+  if (!song.preview_url) return skip(song, "There's no preview.");
+  audio.src = song.preview_url;
+  audio.play().then(() => { misses = 0; store.addPlayed(song); }).catch((e) => {
+    if (turn !== mine || e.name === "AbortError" || e.name === "NotAllowedError") return; // the play button is there to press
+    skip(song, "The preview couldn't be played.");
+  });
+}
+audio.onplay = audio.onpause = () => { playing = !audio.paused; drawNow(); };
+audio.onended = () => next();
+audio.ontimeupdate = () => { const s = $("seek"); if (s && audio.duration) s.value = String((audio.currentTime / audio.duration) * 100); };
+
+// ---- YouTube ----
+let script = null;
+const youtubeScript = () => (script ??= new Promise((done, fail) => {
+  self.onYouTubeIframeAPIReady = done;
+  document.head.append(el("script", { src: "https://www.youtube.com/iframe_api", on: { error: () => { script = null; fail(new Error()); } } }));
+}));
+
+async function playYouTube(song, mine) {
+  let ids = store.videosFor(song), problem = "";
+  if (!ids.length && finder) {
+    try { ({ ids } = await youtubeVideos(song)); if (ids.length) store.saveVideos(song, ids); } catch (e) { problem = e instanceof TypeError || e.name === "TimeoutError" ? "Couldn't reach the server." : e.message; ids = []; }
+    if (turn !== mine) return;
+  }
+  if (!ids.length) return askForLink(song, problem || (finder ? "No YouTube video was found for this song." : ""));
+  const left = [...ids];
+  const started = () => { misses = 0; store.addPlayed(song); };
+  const broken = () => { if (turn !== mine) return; left.shift(); left.length ? show() : askForLink(song, "This video can't be played here."); };
+  const show = () => {
+    if (video?.loadVideoById && $("stage").querySelector("iframe")) { Object.assign(video.on, { started, broken }); return video.loadVideoById(left[0]); }
+    clearStage();
+    // YouTube needs to know which site is showing its player.
+    const frame = el("iframe", { title: "YouTube player", allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", referrerPolicy: "strict-origin-when-cross-origin",
+      src: `https://www.youtube-nocookie.com/embed/${left[0]}?enablejsapi=1&autoplay=1&playsinline=1&rel=0&origin=${encodeURIComponent(location.origin)}` });
+    $("stage").replaceChildren(frame);
+    document.body.classList.add("has-stage");
+    const on = { started, broken };
+    youtubeScript().then(() => {
+      if (!frame.isConnected) return;
+      const mineToo = new self.YT.Player(frame, { events: {
+        onReady: () => { if (frame.isConnected) video = Object.assign(mineToo, { on }); },
+        onError: () => on.broken(),
+        onStateChange: ({ data }) => {
+          if (!frame.isConnected) return;
+          if (data === 1) on.started();
+          playing = data === 1 || data === 3;
+          drawNow();
+          if (data === 0) next();
+        },
+      } });
+    }).catch(() => toast("YouTube's player didn't load. Songs won't move on by themselves."));
+  };
+  show();
+}
+const VIDEO = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})(?![\w-])/;
+function askForLink(song, why) {
+  clearStage();
+  const input = el("input", { type: "text", inputMode: "url", id: "video-link", placeholder: "https://www.youtube.com/watch?v=…", required: true, autocomplete: "off" });
+  $("stage").replaceChildren(el("form", { className: "asklink", on: { submit: (e) => {
+    e.preventDefault();
+    const id = input.value.match(VIDEO)?.[1];
+    if (!id) return toast("That isn't a link to a YouTube video.");
+    store.saveVideos(song, [id], true);
+    play(at);
+  } } },
+    why && el("p", {}, why),
+    el("label", { htmlFor: "video-link" }, "Paste the song's YouTube link. You only do this once for each song."), input,
+    el("div", { className: "playbuttons" }, el("button", { className: "solid" }, "Play it"),
+      el("a", { className: "outline", target: "_blank", rel: "noopener noreferrer", href: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${song.artist} ${song.title}`)}` }, "Find on YouTube"))));
+  document.body.classList.add("has-stage", "player-open");
+}
+
+// ---- Apple Music ----
+function playApple(song) {
+  let url = null;
+  try { url = new URL(song.links.apple_music.url); } catch { /* no link */ }
+  if (!song.links?.apple_music?.direct || url?.hostname !== "music.apple.com") return skip(song, "Apple Music doesn't have this song.");
+  misses = 0;
+  url.hostname = "embed.music.apple.com";
+  $("stage").replaceChildren(el("iframe", { className: "applemusic", title: "Apple Music player", src: url.href, allow: "autoplay *; encrypted-media *; fullscreen *; clipboard-write" }));
+  document.body.classList.add("has-stage");
+}
+function clearStage() {
+  video = null;
+  $("stage").replaceChildren();
+  document.body.classList.remove("has-stage");
+}
+
+// ---- drawing ----
+const round = (name, label, click, props = {}) => el("button", { type: "button", className: "round", "aria-label": label, ...props, on: { click } }, icon(name));
+
+export function mountPlayer() {
+  $("player").replaceChildren(el("div", { id: "stage" }), el("div", { id: "now" }), el("div", { id: "rest" }));
+  // The page keeps clear of the player, whatever its height.
+  const heights = new ResizeObserver((all) => all.forEach(({ target: t }) => document.body.style.setProperty(`--${t.id}`, `${t.offsetHeight}px`)));
+  heights.observe($("player")); heights.observe($("nav"));
+  if ("mediaSession" in navigator) {
+    const act = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* not offered here */ } };
+    act("nexttrack", next); act("previoustrack", previous);
+    act("play", toggle); act("pause", pause);
+  }
+  drawAll();
+}
+function drawAll() { drawNow(); drawRest(); dispatchEvent(new Event("playerchange")); }
+
+function drawNow() {
+  const song = current();
+  $("player").hidden = !song;
+  document.body.classList.toggle("has-player", !!song);
+  if (!song) return;
+  const held = $("now").contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+  const apple = way() === "apple"; // its own player has the play button
+  $("now").replaceChildren(
+    el("button", { type: "button", className: "what", "aria-label": `${song.title} by ${song.artist}, see song page`, on: { click: () => dispatchEvent(new CustomEvent("opensong", { detail: { ...song } })) } },
+      art(song), el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, song.artist))),
+    el("div", { className: "controls" },
+      round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
+      !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),
+      round("next", "Next song", next, { disabled: at + 1 >= queue.length && !repeat }),
+      round("list", "Up next", () => { document.body.classList.toggle("player-open"); drawNow(); }, { className: "round expand", "aria-expanded": String(document.body.classList.contains("player-open")) })));
+  if (held) $("now").querySelector(`[aria-label="${/^(Play|Pause)$/.test(held) ? (playing ? "Pause" : "Play") : CSS.escape(held)}"]`)?.focus();
+  if ("mediaSession" in navigator && way() === "preview") {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist, album: song.album ?? "", artwork: song.art_url ? [{ src: song.art_url }] : [] });
+    navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+  }
+}
+
+function drawRest() {
+  if (!current()) return $("rest").replaceChildren();
+  const coming = queue.slice(at + 1), how = way();
+  const pick = (value) => el("label", {}, el("input", { type: "radio", name: "playwith", value, checked: how === value, on: { change: () => { store.set("playWith", value); clearStage(); play(at); } } }), el("span", {}, WAYS[value]));
+  $("rest").replaceChildren(...[
+    how === "preview" && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; } } }),
+    el("div", { className: "switch", role: "radiogroup", "aria-label": "Play with" }, Object.keys(WAYS).map(pick)),
+    el("p", { className: "soft small" }, NOTES[how]),
+    el("div", { className: "nexthead" }, el("h2", {}, "Up next"),
+      round("shuffle", "Shuffle what's next", () => { queue = [...queue.slice(0, at + 1), ...mix(queue.slice(at + 1))]; drawAll(); }, { disabled: coming.length < 2 }),
+      round("repeat", "Repeat the list", () => { repeat = !repeat; drawAll(); }, { "aria-pressed": String(repeat) }),
+      round("close", "Close the player", close)),
+    coming.length ? el("ol", { className: "rows" }, coming.slice(0, 50).map((s, i) => el("li", {},
+      el("button", { type: "button", className: "open", on: { click: () => play(at + 1 + i) } }, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist))),
+      round("close", `Remove ${s.title} from the queue`, () => { queue.splice(at + 1 + i, 1); drawAll(); }))))
+      : el("p", { className: "soft" }, "Nothing else in the queue."),
+    coming.length > 50 && el("p", { className: "soft" }, `And ${coming.length - 50} more.`),
+  ].filter(Boolean));
+}

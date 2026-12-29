@@ -19,6 +19,7 @@ class Settings:
     acr_host: str = ""
     acr_key: str = ""
     acr_secret: str = ""
+    youtube_key: str = ""
     daily_limit: int = 100
     artwork_lookup: bool = True
     passcode: str = ""
@@ -44,6 +45,7 @@ def load_settings() -> Settings:
         acr_host=get("ACRCLOUD_HOST").removeprefix("https://").strip("/"),
         acr_key=get("ACRCLOUD_ACCESS_KEY"),
         acr_secret=get("ACRCLOUD_ACCESS_SECRET"),
+        youtube_key=get("YOUTUBE_API_KEY"),
         daily_limit=int(get("DAILY_LOOKUP_LIMIT") or 100),
         artwork_lookup=get("ARTWORK_LOOKUP", "on").lower() not in ("off", "0", "false", "no"),
         passcode=get("APP_PASSCODE"),

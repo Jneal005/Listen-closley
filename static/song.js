@@ -1,5 +1,7 @@
 // The full page for one song.
 import { el, icon, backButton, art, shelf, toast, undoable } from "./ui.js";
+import { playSongs } from "./player.js";
+import { addToPlaylist } from "./playlists.js";
 import * as store from "./store.js";
 import { songDetails } from "./api.js";
 
@@ -37,9 +39,10 @@ export function showSong(root, song, { open, back, openArtist, openAlbum }) {
         el("div", { className: "about" },
           el("h2", { tabIndex: -1 }, song.title),
           el("button", { type: "button", className: "artist", "aria-label": `${song.artist}, see artist`, on: { click: () => openArtist(song.artist_id ? { id: song.artist_id } : { name: song.artist }) } }, song.artist, el("small", {}, "See artist")),
-          el("div", { className: "tools" }, fav, share, del),
+          el("div", { className: "tools" }, fav, el("button", { type: "button", className: "round", "aria-label": "Add to a playlist", on: { click: () => addToPlaylist([song]) } }, icon("plus")), share, del),
+          el("div", { className: "playbuttons" }, el("button", { type: "button", className: "solid", on: { click: () => playSongs([song, ...more]) } }, icon("play"), "Play song")),
           song.preview_url ? preview(song) : loading ? el("p", { className: "soft" }, "Loading details…") : null,
-          el("div", { className: "links" }, link(first, true), Object.keys(SERVICES).filter((k) => k !== first).map((k) => link(k))),
+          el("div", { className: "links" }, link(first), Object.keys(SERVICES).filter((k) => k !== first).map((k) => link(k))),
           facts.length > 0 && el("dl", {}, facts.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v)))),
           el("p", { className: "web" }, web("Find lyrics", "https://genius.com/search?q="),
             el("a", { href: `https://www.songkick.com/search?query=${encodeURIComponent(song.artist)}`, target: "_blank", rel: "noopener noreferrer" }, "Find concerts")))),
@@ -78,6 +81,7 @@ function preview(song) {
     if (mine() && !player.paused) return player.pause();
     player.src = song.preview_url;
     store.addPlayed(song);
+    dispatchEvent(new Event("previewstart"));
     player.play().catch((e) => { if (e.name !== "AbortError") toast("The preview couldn't be played."); });
   } } }, face, label, bars);
   player.onplay = player.onpause = player.onended = player.ontimeupdate = paint;

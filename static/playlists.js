@@ -1,0 +1,134 @@
+// Playlists: the wall of them, one playlist's page, and the menu on every song.
+import { $, el, art, icon, button, backButton, songRow, toast, undoable, failed } from "./ui.js";
+import * as store from "./store.js";
+import { search } from "./api.js";
+import { playSongs, playButtons, queueSong, isCurrent } from "./player.js";
+
+const count = (n) => `${n} ${n === 1 ? "song" : "songs"}`;
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function length(songs) {
+  const minutes = Math.round(songs.reduce((n, s) => n + (s.seconds ?? 0), 0) / 60), h = Math.floor(minutes / 60);
+  return minutes && [h && `${h} ${h === 1 ? "hour" : "hours"}`, minutes % 60 && `${minutes % 60} minutes`].filter(Boolean).join(" ");
+}
+function covers(list) {
+  const arts = [...new Map(list.songs.filter((s) => s.art_url).map((s) => [s.art_url, s])).values()], shown = arts.length < 4 ? arts.slice(0, 1) : arts.slice(0, 4);
+  return el("div", { className: `mosaic of${shown.length === 4 ? 4 : 1}`, "aria-hidden": "true" }, shown.length ? shown.map((s) => art(s)) : art({ title: list.name }));
+}
+
+export function playlistWall(root, openPlaylist) {
+  root.replaceChildren(el("ul", { className: "covers" },
+    el("li", {}, el("button", { type: "button", on: { click: () => sheet("New playlist", nameForm([], openPlaylist)) } }, el("div", { className: "art newlist" }, icon("plus")), el("b", {}, "New playlist"))),
+    store.playlists().map((p) => el("li", {}, el("button", { type: "button", on: { click: () => openPlaylist(p.id) } }, covers(p), el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))));
+}
+
+// ---- one playlist ----
+export function showPlaylist(root, id, { back, openSong }) {
+  let editing = false, words = "", found = null;
+  const list = () => store.playlist(id);
+  const change = (edit) => { if (!store.changePlaylist(id, edit)) toast("This browser is out of space for playlists."); draw(); };
+  const move = (i, by) => { change((p) => { const [s] = p.songs.splice(i, 1); p.songs.splice(i + by, 0, s); }); root.querySelectorAll(".tracklist li")[i + by]?.querySelector(by < 0 ? "[data-up]" : "[data-down]")?.focus(); };
+  const take = (i) => { const before = list().songs; change((p) => p.songs.splice(i, 1)); undoable("Removed from the playlist.", () => change((p) => { p.songs = before; })); };
+
+  function rows(p) {
+    if (!p.songs.length) return el("p", { className: "panel" }, "This playlist is empty. Search below, or press the three dots next to any song in the app.");
+    return el("div", {},
+      el("div", { className: "tracklist heads", "aria-hidden": "true" }, el("span", {}, "Song"), el("span", {}, "Artist"), el("span", {}, "Album"), el("span", {}, "Time")),
+      el("ol", { className: "tracklist rows" }, p.songs.map((s, i) => el("li", { className: isCurrent(s) ? "playing" : "" },
+        el("button", { type: "button", className: "open", "aria-label": `Play ${s.title} by ${s.artist}`, disabled: editing, on: { click: () => playSongs(p.songs, i) } },
+          art(s), el("span", { className: "song" }, el("b", {}, s.title), el("span", { className: "soft" }, s.artist)),
+          el("span", { className: "soft col" }, s.artist), el("span", { className: "soft col" }, s.album ?? ""), el("span", { className: "soft time" }, s.seconds ? clock(s.seconds) : "")),
+        editing ? el("div", { className: "moves" },
+          el("button", { type: "button", className: "round", "data-up": "", "aria-label": `Move ${s.title} up`, disabled: i === 0, on: { click: () => move(i, -1) } }, icon("up")),
+          el("button", { type: "button", className: "round", "data-down": "", "aria-label": `Move ${s.title} down`, disabled: i === p.songs.length - 1, on: { click: () => move(i, 1) } }, icon("down")),
+          el("button", { type: "button", className: "round", "aria-label": `Remove ${s.title}`, on: { click: () => take(i) } }, icon("trash")))
+          : el("button", { type: "button", className: "round", "aria-label": `More for ${s.title}`, on: { click: () => songMenu([s], { openSong, remove: () => take(i) }) } }, icon("more"))))));
+  }
+
+  const results = el("div", { "aria-live": "polite" });
+  function drawResults() {
+    const have = new Set(list().songs.map(store.songKey));
+    const from = found ?? store.all().map((e) => e.song).filter((s) => !have.has(store.songKey(s))).slice(0, 12);
+    results.replaceChildren(from.length ? el("div", {}, !found && el("h4", {}, "From your library"), el("ul", { className: "rows wide" }, from.map((s) => {
+      const inside = have.has(store.songKey(s));
+      return songRow(s, openSong, { extra: el("button", { type: "button", className: "round", disabled: inside, "aria-label": inside ? `${s.title} is in this playlist` : `Add ${s.title}`, on: { click: () => change((p) => p.songs.push(store.keep(s))) } }, icon(inside ? "check" : "plus")) });
+    }))) : found ? el("p", {}, "Nothing found. Check the spelling or use fewer words.") : "");
+  }
+  async function look() {
+    if (!words) { found = null; return drawResults(); }
+    results.replaceChildren(el("p", { className: "soft" }, "Searching…"));
+    const asked = words;
+    try { const { songs } = await search(words, "songs"); if (asked === words) { found = songs; drawResults(); } } catch (e) { results.replaceChildren(failed(e, look)); }
+  }
+  const input = el("input", { type: "search", id: "add-words", placeholder: "Song or artist", "aria-label": "Search for songs to add", maxLength: 200 });
+  const adder = el("section", { className: "part" }, el("h3", {}, "Add songs"),
+    el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); words = input.value.trim(); look(); } } }, input, el("button", { className: "solid" }, "Search")), results);
+  const page = el("div");
+
+  function draw() {
+    const p = list();
+    if (!p) return root.replaceChildren(backButton(back), el("p", { className: "panel" }, "This playlist was deleted, or it was made in another browser."));
+    const name = editing && el("input", { type: "text", className: "nameinput", value: p.name, maxLength: 80, "aria-label": "Playlist name", on: { change: (e) => { const v = e.target.value.trim(); if (v) store.changePlaylist(id, (x) => { x.name = v; }); else e.target.value = list().name; } } });
+    const note = editing ? el("input", { type: "text", value: p.note ?? "", maxLength: 200, placeholder: "Description (optional)", "aria-label": "Description", on: { change: (e) => store.changePlaylist(id, (x) => { x.note = e.target.value.trim(); }) } }) : p.note && el("p", {}, p.note);
+    page.replaceChildren(
+      el("div", { className: "playlisthead" }, covers(p), el("div", { className: "about" },
+        name || el("h2", { tabIndex: -1 }, p.name), note || "",
+        el("p", { className: "soft" }, [count(p.songs.length), length(p.songs), `updated ${new Date(p.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`].filter(Boolean).join(", ")),
+        el("div", { className: "playbuttons" }, p.songs.length > 0 && !editing && [...playButtons(p.songs).children],
+          button(editing ? "Done" : "Edit", () => { editing = !editing; draw(); }, editing ? "solid" : "outline"),
+          editing && button("Delete playlist", () => { const all = store.playlists(); store.savePlaylists(all.filter((x) => x.id !== p.id)); back(); undoable(`"${p.name}" deleted.`, () => { store.savePlaylists([...store.playlists(), p]); dispatchEvent(new Event("popstate")); }); }, "quiet")))),
+      rows(p));
+    drawResults();
+  }
+  root.replaceChildren(backButton(back), page, adder);
+  draw();
+  root.redraw = () => { if (!editing) draw(); };
+}
+
+// ---- menus ----
+// Stays off to the side of the player, because nothing may cover YouTube's video.
+function sheet(title, ...parts) {
+  const box = $("sheet");
+  box.replaceChildren(el("div", { className: "sheethead" }, el("h2", {}, title), el("button", { type: "button", className: "round", "aria-label": "Close", on: { click: () => box.close() } }, icon("close"))), ...parts.filter(Boolean));
+  if (!box.open) box.showModal();
+}
+const item = (name, text, click) => el("button", { type: "button", className: "item", on: { click } }, icon(name), text);
+
+export function songMenu(songs, { openSong, remove } = {}) {
+  const [song] = songs, done = (fn) => () => { $("sheet").close(); fn(); };
+  sheet(song.title, el("p", { className: "soft" }, song.artist),
+    item("play", "Play", done(() => playSongs(songs))),
+    item("next", "Play next", done(() => queueSong(song, true))),
+    item("list", "Play last", done(() => queueSong(song, false))),
+    item("plus", "Add to a playlist", () => addToPlaylist(songs)),
+    openSong && item("note", "See song page", done(() => openSong(song))),
+    remove && item("trash", "Remove from this playlist", done(remove)));
+}
+
+export function addToPlaylist(songs) {
+  const add = (p) => {
+    const have = new Set(p.songs.map(store.songKey)), fresh = songs.filter((s) => !have.has(store.songKey(s)));
+    if (fresh.length && !store.changePlaylist(p.id, (x) => x.songs.push(...fresh.map(store.keep)))) return toast("This browser is out of space for playlists.");
+    $("sheet").close();
+    toast(fresh.length ? `Added to "${p.name}".` : `Already in "${p.name}".`);
+    dispatchEvent(new Event("playlistschange"));
+  };
+  const lists = store.playlists();
+  sheet(songs.length > 1 ? `Add ${count(songs.length)}` : `Add "${songs[0].title}"`,
+    lists.length > 0 && el("div", { className: "lists" }, lists.map((p) => el("button", { type: "button", className: "item", on: { click: () => add(p) } }, covers(p), el("span", {}, el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))),
+    lists.length > 0 && el("h3", {}, "New playlist"),
+    nameForm(songs, null));
+}
+function nameForm(songs, then) {
+  const input = el("input", { type: "text", id: "playlist-name", placeholder: "Playlist name", "aria-label": "Playlist name", required: true, maxLength: 80, autocomplete: "off" });
+  return el("form", { className: "bar", on: { submit: (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    const id = store.makePlaylist(name, songs);
+    if (!id) return toast("This browser won't save the playlist. Private browsing may be on.");
+    $("sheet").close();
+    toast(songs.length ? `Added to "${name}".` : `"${name}" created.`);
+    dispatchEvent(new Event("playlistschange"));
+    then?.(id);
+  } } }, input, el("button", { className: "solid" }, "Create"));
+}

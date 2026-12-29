@@ -17,6 +17,7 @@ from .catalog import Catalog, CatalogError
 from .audio import BadClip, is_silent, read_wav
 from .config import ROOT, Settings, load_settings
 from .quota import DailyCap
+from .youtube import YouTube, YouTubeError
 from .recognizers import Mode, RecognizerError, build_chains
 
 log = logging.getLogger("uvicorn.error")
@@ -29,6 +30,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     http = client or httpx.AsyncClient(timeout=20)
     chains = build_chains(s, http)
     catalog = Catalog(http)
+    youtube = YouTube(http, s.youtube_key) if s.youtube_key else None
     cap = DailyCap(s.data_dir / "usage.json", s.daily_limit)
 
     @asynccontextmanager
@@ -42,7 +44,8 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def headers(request: Request, call_next):
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' https: data:; media-src https://audio-ssl.itunes.apple.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+            "default-src 'self'; img-src 'self' https: data:; media-src https://audio-ssl.itunes.apple.com; script-src 'self' https://www.youtube.com; "
+            "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://embed.music.apple.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -57,6 +60,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def config():
         return {
             "name": s.app_name,
+            "youtube": bool(youtube),
             "locked": bool(s.passcode),
             "modes": {m: {"ready": bool(chains[m]), "seconds": SECONDS[m]} for m in ("listen", "hum")},
         }
@@ -160,6 +164,18 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             return public({"songs": [present(c) for c in songs]})
         except CatalogError:
             return fail(503, "catalog", unavailable)
+
+    @app.get("/api/youtube")
+    async def videos(request: Request, title: str = Query(min_length=1, max_length=200), artist: str = Query("", max_length=200)):
+        if not youtube:
+            return fail(503, "not_set_up", "Finding songs on YouTube isn't switched on yet.")
+        if request.headers.get("sec-fetch-site") == "cross-site":  # keeps other websites off the free daily searches
+            return fail(403, "forbidden", "Not allowed.")
+        try:
+            return public({"ids": await youtube.find(title, artist)})
+        except YouTubeError as exc:
+            log.warning("youtube: %s", exc.message)
+            return fail(503, exc.code, exc.message)
 
     @app.get("/")
     async def index():
