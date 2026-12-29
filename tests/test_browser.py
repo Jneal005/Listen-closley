@@ -193,7 +193,7 @@ def test_getting_around(open_page, site):
     expect(page.locator("#view-artist h2")).to_have_text("Ann")
     assert page.url.endswith("#artist-7")
     page.reload()  # artist pages have their own address
-    page.get_by_role("button", name="First").click()
+    page.locator("#view-artist .covers .open", has_text="First").click()
     expect(page.locator("#view-album h2")).to_have_text("First")
     expect(page.locator("#view-album .tracks li")).to_have_count(2)
     page.locator("#view-album .tracks .open").last.click()

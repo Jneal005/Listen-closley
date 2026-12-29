@@ -17,7 +17,7 @@ from .catalog import Catalog, CatalogError
 from .audio import BadClip, is_silent, read_wav
 from .config import ROOT, Settings, load_settings
 from .quota import DailyCap
-from .youtube import YouTube, YouTubeError
+from .youtube import YouTube, YouTubeError, song_from_video
 from .recognizers import Mode, RecognizerError, build_chains
 
 log = logging.getLogger("uvicorn.error")
@@ -176,6 +176,13 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         except YouTubeError as exc:
             log.warning("youtube: %s", exc.message)
             return fail(503, exc.code, exc.message)
+
+    @app.get("/api/youtube/song")
+    async def pasted(video: str = Query(alias="id", pattern=r"^[\w-]{11}$")):
+        try:
+            return public({"song": present(await song_from_video(http, catalog, video))})
+        except YouTubeError as exc:
+            return fail(503 if exc.code == "youtube_down" else 404, exc.code, exc.message)
 
     @app.get("/")
     async def index():

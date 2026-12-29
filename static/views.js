@@ -1,7 +1,8 @@
 // Library, charts, search and settings.
-import { el, button, icon, songRow, moreButton, albumGrid, undoable, toast, failed } from "./ui.js";
+import { el, arrive, button, icon, songRow, moreButton, albumGrid, undoable, toast, failed } from "./ui.js";
 import { playlistWall } from "./playlists.js";
 import { playButtons } from "./player.js";
+import { linkForm } from "./links.js";
 import { showSearchResults } from "./catalog.js";
 import * as store from "./store.js";
 import { topSongs } from "./api.js";
@@ -12,7 +13,9 @@ const TABS = { songs: "Songs", playlists: "Playlists", artists: "Artists", album
 
 export function showLibrary(root, links) {
   const body = el("div", { className: "librarybody" });
+  const adder = linkForm(() => { if (look.tab === "songs") fill(); });
   const fill = () => {
+    adder.hidden = look.tab !== "songs";
     if (look.tab === "playlists") return playlistWall(body, links.openPlaylist);
     if (look.tab === "songs") return showSongs(body, links.openSong);
     // Artists and albums of the songs in the library and in playlists.
@@ -29,7 +32,7 @@ export function showLibrary(root, links) {
   };
   root.replaceChildren(el("h2", { className: "title" }, "Library"),
     el("div", { className: "switch tabs", role: "radiogroup", "aria-label": "Show in library" }, Object.entries(TABS).map(([value, text]) =>
-      el("label", {}, el("input", { type: "radio", name: "tab", value, checked: look.tab === value, on: { change: () => { look.tab = value; fill(); } } }), el("span", {}, text)))), body);
+      el("label", {}, el("input", { type: "radio", name: "tab", value, checked: look.tab === value, on: { change: () => { look.tab = value; fill(); } } }), el("span", {}, text)))), adder, body);
   fill();
 }
 
@@ -37,7 +40,7 @@ function showSongs(root, open) {
   const list = store.all();
   if (!list.length) {
     root.replaceChildren(
-      el("div", { className: "panel" }, el("h3", {}, "No songs yet"), el("p", {}, "Every song you find is saved here, on this device only."),
+      el("div", { className: "panel" }, el("h3", {}, "No songs yet"), el("p", {}, "Every song you find is saved here, on this device only. You can also paste a YouTube link above."),
         el("a", { href: "#listen", className: "solid" }, "Find a song")));
     return;
   }
@@ -110,6 +113,7 @@ export async function showCharts(root, open) {
       select("Country", COUNTRIES.map((c) => [c, places.of(c.toUpperCase())]), country, (v) => { store.set("country", v); showCharts(root, open); })), body);
   try {
     const { songs } = await topSongs(country);
+    arrive();
     body.replaceChildren(songs.length ? el("div", {}, playButtons(songs), el("ol", { className: "rows ranked wide" }, songs.map((s, i) => songRow(s, open, { rank: i + 1 })))) : el("p", {}, "There's no chart for this country."));
   } catch (e) { body.replaceChildren(failed(e, () => showCharts(root, open))); }
 }

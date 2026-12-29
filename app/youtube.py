@@ -5,9 +5,14 @@ from __future__ import annotations
 import html
 import re
 import time
+from dataclasses import replace
 
 import httpx
 
+from .catalog import Catalog, CatalogError
+from .recognizers.base import Candidate
+
+WATCH, OEMBED = "https://www.youtube.com/watch?v=", "https://www.youtube.com/oembed"
 SEARCH = "https://www.googleapis.com/youtube/v3/search"
 KEEP_SECONDS, KEEP_ITEMS = 24 * 3600, 1000
 UNWANTED = ("cover", "karaoke", "instrumental", "live", "reaction", "remix", "sped up", "slowed", "nightcore", "8d", "tutorial", "lesson")
@@ -17,6 +22,55 @@ class YouTubeError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code, self.message = code, message
+
+
+def words_in(text: str | None) -> str:
+    return re.sub(r"[^\w]+", " ", html.unescape(text or "").casefold()).strip()
+
+
+def altered(name: str, title: str) -> bool:
+    """True for a cover, live or remixed version of a song that isn't called that."""
+    return any(re.search(rf"\b{w}\b", words_in(name)) and w not in words_in(title) for w in UNWANTED)
+
+
+def split_name(name: str, channel: str) -> tuple[str, str]:
+    """Title and artist from a video's name, such as "Ann - Hey (Official Video)"."""
+    noise = r"official|video|audio|lyrics?|visuali[sz]er|hd|hq|4k|mv|m/v"
+    name = re.sub(rf"\s*[(\[][^)\]]*\b(?:{noise})\b[^)\]]*[)\]]", "", html.unescape(name), flags=re.I)
+    name = re.sub(r"\s+official (?:music |lyric |hd )?(?:video|audio)\s*$", "", name, flags=re.I).strip()
+    name = re.sub(r"\s+(?:ft|feat|featuring)\b\.?\s[^-–—|]*$", "", name, flags=re.I)
+    topic = channel.endswith(" - Topic")
+    parts = [name] if topic else re.split(r"\s+[-–—|]\s+", name, maxsplit=1)
+    if len(parts) == 2 and all(parts):
+        return parts[1].strip(" \"“”'"), parts[0].strip()
+    return name.strip(" \"“”") or "YouTube video", re.sub(r"( - Topic|VEVO)$", "", channel).strip()
+
+
+async def song_from_video(client: httpx.AsyncClient, catalog: Catalog, video: str) -> Candidate:
+    """What a pasted link is. YouTube's public oEmbed page needs no key."""
+    try:
+        r = await client.get(OEMBED, params={"format": "json", "url": WATCH + video}, timeout=10)
+        if r.status_code in (401, 403):
+            raise YouTubeError("youtube_blocked", "That video is private, or its owner doesn't let other apps play it. Try another video of the song.")
+        if r.status_code in (400, 404):
+            raise YouTubeError("youtube_missing", "YouTube has no video at that link.")
+        r.raise_for_status()
+        about = r.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise YouTubeError("youtube_down", "YouTube isn't answering right now. Try again in a minute.") from exc
+    name, channel = about.get("title") or "", about.get("author_name") or ""
+    title, artist = split_name(name, channel)
+    song = Candidate(title=title, artist=artist, art_url=f"https://i.ytimg.com/vi/{video}/hqdefault.jpg")
+    said = f" {words_in(name)} {words_in(channel)} "
+    try:
+        for c in await catalog.search(f"{artist} {title}"):
+            plain, who = words_in(re.sub(r"[(\[].*?[)\]]", "", c.title)), words_in(re.split(r",|&|feat", c.artist)[0])
+            if plain and who and plain in f" {words_in(title)} " and (f" {who} " in said or who.replace(" ", "") in words_in(channel).replace(" ", "")) and not altered(name, c.title):
+                song = c
+                break
+    except CatalogError:
+        pass
+    return replace(song, links={**song.links, "youtube": WATCH + video})
 
 
 class YouTube:
@@ -52,7 +106,7 @@ class YouTube:
 
 def rank(snippet: dict, title: str, artist: str) -> int:
     """Lower is better: the right words, from the artist's own channel, and not a cover or live version."""
-    words = lambda s: re.sub(r"[^\w]+", " ", html.unescape(s or "").casefold()).strip()
+    words = words_in
     name, channel = words(snippet.get("title")), words(snippet.get("channelTitle"))
     wanted, who = words(re.sub(r"[(\[].*?[)\]]", "", title)), words(re.split(r",|&|feat", artist)[0])
     points = 0 if wanted in name else 6

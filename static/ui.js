@@ -43,30 +43,50 @@ export function icon(name) {
 export function art(song) {
   const box = el("div", { className: "art" }), letter = (song.title.match(/[\p{L}\p{N}]/u) ?? ["?"])[0].toUpperCase();
   if (!song.art_url) { box.textContent = letter; return box; }
-  box.append(el("img", { src: song.art_url, alt: "", loading: "lazy", referrerPolicy: "no-referrer", on: { error: () => { box.textContent = letter; } } }));
+  box.append(el("img", { src: song.art_url, alt: "", loading: "lazy", referrerPolicy: "no-referrer", className: "fresh", on: { load: (e) => e.target.classList.remove("fresh"), error: () => { box.textContent = letter; } } }));
   return box;
+}
+
+// A cover you press to play. In a list, the songs after it follow.
+export function playArt(song, { label = `${song.title} by ${song.artist}`, click, cover } = {}) {
+  const b = el("button", { type: "button", className: "play", "aria-label": `Play ${label}`, on: { click: click ?? (() => {
+    const list = b.closest("li") ? [...b.closest("li").parentNode.querySelectorAll(".play")].map((x) => x.song).filter(Boolean) : [];
+    dispatchEvent(new CustomEvent("playfrom", { detail: { song, list: list.includes(song) ? list : [song] } }));
+  }) } }, cover ?? art(song), el("span", { className: "glyph", "aria-hidden": "true" }, icon("play"), el("span", { className: "eq" }, el("i"), el("i"), el("i"))));
+  if (!click) Object.assign(b, { song, label });
+  return b;
+}
+
+// New content drifts in for a moment after a page opens or loads.
+let settled;
+export function arrive() {
+  document.body.classList.add("arriving");
+  clearTimeout(settled);
+  settled = setTimeout(() => document.body.classList.remove("arriving"), 1300);
 }
 
 // A row of covers that scrolls sideways.
 export function shelf(title, songs, open) {
   return el("section", { className: "shelf" }, el("h2", {}, title),
-    el("ul", {}, songs.map((song) => el("li", {}, el("button", { type: "button", on: { click: () => open(song) } },
-      art(song), el("b", {}, song.title), el("span", { className: "soft" }, song.artist))))));
+    el("ul", {}, songs.map((song) => el("li", {}, playArt(song), el("button", { type: "button", className: "open", on: { click: () => open(song) } },
+      el("b", {}, song.title), el("span", { className: "soft" }, song.artist))))));
 }
 
 // Opens the menu for a song: play it, queue it or add it to a playlist.
 export const moreButton = (song) => el("button", { type: "button", className: "round", "aria-label": `More for ${song.title}`, on: { click: () => dispatchEvent(new CustomEvent("songmenu", { detail: song })) } }, icon("more"));
 
 export function songRow(song, open, { rank, note, extra } = {}) {
+  const plain = extra === false; // not a song, such as an artist
   return el("li", {}, rank && el("span", { className: "rank" }, String(rank)),
-    el("button", { type: "button", className: "open", on: { click: () => open(song) } }, art(song),
+    !plain && playArt(song),
+    el("button", { type: "button", className: plain ? "open whole" : "open", on: { click: () => open(song) } }, plain && art(song),
       el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, [song.artist, note].filter(Boolean).join(", ")))),
     extra === undefined ? moreButton(song) : extra);
 }
 
 // A wall of album covers.
 export const albumGrid = (albums, open, withArtist) => el("ul", { className: "covers" }, albums.map((a) => el("li", {},
-  el("button", { type: "button", on: { click: () => open(a) } }, art(a), el("b", {}, a.title),
+  playArt(a, { click: () => dispatchEvent(new CustomEvent("playalbum", { detail: a })) }), el("button", { type: "button", className: "open", on: { click: () => open(a) } }, el("b", {}, a.title),
     el("span", { className: "soft" }, [withArtist && a.artist, a.year].filter(Boolean).join(", "))))));
 
 export const failed = (e, retry) => el("div", { className: "panel" },

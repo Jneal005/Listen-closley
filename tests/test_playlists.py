@@ -150,7 +150,7 @@ def test_full_songs_on_youtube(page):
     page.wait_for_function("() => self.videos?.at(-1) === 'video-one'")  # a blocked video is passed over
     box = page.locator("#stage iframe").bounding_box()
     assert box["width"] >= 200 and box["height"] >= 200
-    page.get_by_role("button", name="Pause").click()
+    page.get_by_role("button", name="Pause", exact=True).click()
     page.locator("#now").get_by_role("button", name="Play", exact=True).click()
     page.evaluate("fakeVideo.set(0)")
     expect(now).to_have_text("Two")
@@ -158,7 +158,7 @@ def test_full_songs_on_youtube(page):
     page.evaluate("fakeVideo.set(0)")
     expect(page.locator("#toast")).to_contain_text("No YouTube video was found")  # the preview plays instead, no link needed
     expect(page.locator("#stage form")).to_have_count(0)
-    expect(page.locator("#now").get_by_role("button", name="Pause")).to_be_visible()
+    expect(page.locator("#now").get_by_role("button", name="Pause", exact=True)).to_be_visible()
     count = len(asked)
     play.click()  # found videos are remembered
     page.wait_for_function("() => self.videos.length >= 5")
@@ -169,6 +169,43 @@ def test_full_songs_on_youtube(page):
     assert page.problems == []
 
 
+def test_covers_play_and_text_opens(page):
+    page = page(playlists=playlist("One", "Two", "Three"))
+    page.route("**/api/album?*", lambda r: r.fulfill(json={"id": 1, "title": "Alb", "artist": "Ann", "songs": [song("Track A"), song("Track B")]}))
+    page.route("**/api/charts?*", lambda r: r.fulfill(json={"songs": [song("Top"), song("Second")]}))
+    now, rest = page.locator("#now b"), page.locator("#rest .rows li")
+    page.evaluate("location.hash = '#playlist-5'")
+    page.get_by_role("button", name="Play Two by Ann").click()
+    expect(now).to_have_text("Two")
+    expect(rest).to_have_count(1)  # the rest of the list follows
+    expect(page.locator(".tracklist .playing b")).to_have_text("Two")
+    page.locator(".tracklist").get_by_role("button", name="Pause Two by Ann").click()
+    expect(page.locator("body")).to_have_attribute("data-sound", "off")
+    page.locator(".tracklist .open").first.click()
+    expect(page.locator("#view-song .about h2")).to_have_text("One")
+    expect(now).to_have_text("Two")
+    page.locator("#view-song .cover .play").click()
+    expect(now).to_have_text("One")
+
+    page.get_by_role("link", name="Charts").click()
+    page.get_by_role("button", name="Play Top by Ann").click()
+    expect(now).to_have_text("Top")
+    assert page.url.endswith("#charts")
+    page.locator("#view-charts .open").first.click()
+    expect(page.locator("#view-song .about h2")).to_have_text("Top")
+
+    page.get_by_role("link", name="Library").click()
+    page.get_by_role("radio", name="Albums").check()
+    page.get_by_role("button", name="Play Alb by Ann").click()
+    expect(now).to_have_text("Track A")
+    page.get_by_role("radio", name="Playlists").check()
+    page.get_by_role("button", name="Play Road trip").click()
+    expect(now).to_have_text("One")
+    page.locator(".covers .open", has_text="Road trip").click()
+    expect(page.locator("#view-playlist h2")).to_have_text("Road trip")
+    assert page.problems == []
+
+
 def test_paste_a_link_without_a_key(page):
     page = page(playlists=playlist("One"), settings={"playWith": "youtube"})
     page.evaluate("location.hash = '#playlist-5'")
@@ -176,6 +213,38 @@ def test_paste_a_link_without_a_key(page):
     page.get_by_label("Paste the song's YouTube link").fill("https://youtu.be/abcdefghijk?si=1")
     page.get_by_role("button", name="Play it").click()
     page.wait_for_function("() => self.videos?.at(-1) === 'abcdefghijk'")
+    assert page.problems == []
+
+
+def test_add_songs_by_link(page):
+    page = page(phone=True, playlists=playlist("One"), settings={"playWith": "preview"})
+    pasted = {**song("Homemade", "Bob", preview=False), "links": {**song("x")["links"], "apple_music": {"url": "https://music.apple.com/us/search", "direct": False}}}
+    page.route("**/api/youtube/song?*", lambda r: r.fulfill(json={"song": pasted}) if "id=abcdefghijk" in r.request.url
+               else r.fulfill(status=404, json={"error": {"code": "youtube_missing", "message": "YouTube has no video at that link."}}))
+    page.get_by_role("link", name="Library").click()
+    box, add = page.get_by_label("YouTube link of a song to add"), page.get_by_role("button", name="Add song")
+    for text, answer in (("hello", "isn't a link"), ("https://www.youtube.com/playlist?list=PL12345678901", "whole YouTube playlist"), ("https://youtu.be/zzzzzzzzzzz", "no video at that link")):
+        box.fill(text)
+        add.click()
+        expect(page.locator(".linknote")).to_contain_text(answer)
+    page.problems.clear()  # the 404 above
+    box.fill("https://m.youtube.com/watch?feature=share&v=abcdefghijk&t=3")
+    add.click()
+    expect(page.locator("#toast")).to_contain_text('Added "Homemade" by Bob.')
+    expect(page.locator(".librarybody .rows li")).to_have_count(1)
+    expect(page.locator(".linknote")).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+
+    # It plays that video even when previews are chosen.
+    page.get_by_role("button", name="More for Homemade").click()
+    page.get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("() => self.videos?.at(-1) === 'abcdefghijk'")
+
+    page.evaluate("location.hash = '#playlist-5'")
+    page.get_by_label("Search for songs to add").fill("https://www.youtube.com/watch?v=abcdefghijk")
+    page.locator("#view-playlist").get_by_role("button", name="Search").click()
+    expect(page.locator(".tracklist li")).to_have_count(2)
+    assert saved(page)[0]["songs"][1]["title"] == "Homemade"
     assert page.problems == []
 
 

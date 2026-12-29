@@ -1,8 +1,9 @@
 // Playlists: the wall of them, one playlist's page, and the menu on every song.
-import { $, el, art, icon, button, backButton, songRow, toast, undoable, failed } from "./ui.js";
+import { $, el, art, playArt, icon, button, backButton, songRow, toast, undoable, failed } from "./ui.js";
 import * as store from "./store.js";
 import { search } from "./api.js";
-import { playSongs, playButtons, queueSong, isCurrent } from "./player.js";
+import { isLink, songFromLink } from "./links.js";
+import { playSongs, playButtons, queueSong } from "./player.js";
 
 const count = (n) => `${n} ${n === 1 ? "song" : "songs"}`;
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -18,7 +19,7 @@ function covers(list) {
 export function playlistWall(root, openPlaylist) {
   root.replaceChildren(el("ul", { className: "covers" },
     el("li", {}, el("button", { type: "button", on: { click: () => sheet("New playlist", nameForm([], openPlaylist)) } }, el("div", { className: "art newlist" }, icon("plus")), el("b", {}, "New playlist"))),
-    store.playlists().map((p) => el("li", {}, el("button", { type: "button", on: { click: () => openPlaylist(p.id) } }, covers(p), el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))));
+    store.playlists().map((p) => el("li", {}, p.songs.length ? playArt({ title: p.name }, { label: p.name, cover: covers(p), click: () => playSongs(p.songs) }) : covers(p), el("button", { type: "button", className: "open", on: { click: () => openPlaylist(p.id) } }, el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))));
 }
 
 // ---- one playlist ----
@@ -33,9 +34,9 @@ export function showPlaylist(root, id, { back, openSong }) {
     if (!p.songs.length) return el("p", { className: "panel" }, "This playlist is empty. Search below, or press the three dots next to any song in the app.");
     return el("div", {},
       el("div", { className: "tracklist heads", "aria-hidden": "true" }, el("span", {}, "Song"), el("span", {}, "Artist"), el("span", {}, "Album"), el("span", {}, "Time")),
-      el("ol", { className: "tracklist rows" }, p.songs.map((s, i) => el("li", { className: isCurrent(s) ? "playing" : "" },
-        el("button", { type: "button", className: "open", "aria-label": `Play ${s.title} by ${s.artist}`, disabled: editing, on: { click: () => playSongs(p.songs, i) } },
-          art(s), el("span", { className: "song" }, el("b", {}, s.title), el("span", { className: "soft" }, s.artist)),
+      el("ol", { className: "tracklist rows" }, p.songs.map((s, i) => el("li", {}, playArt(s),
+        el("button", { type: "button", className: "open", "aria-label": `${s.title} by ${s.artist}, see song page`, disabled: editing, on: { click: () => openSong(s) } },
+          el("span", { className: "song" }, el("b", {}, s.title), el("span", { className: "soft" }, s.artist)),
           el("span", { className: "soft col" }, s.artist), el("span", { className: "soft col" }, s.album ?? ""), el("span", { className: "soft time" }, s.seconds ? clock(s.seconds) : "")),
         editing ? el("div", { className: "moves" },
           el("button", { type: "button", className: "round", "data-up": "", "aria-label": `Move ${s.title} up`, disabled: i === 0, on: { click: () => move(i, -1) } }, icon("up")),
@@ -57,9 +58,20 @@ export function showPlaylist(root, id, { back, openSong }) {
     if (!words) { found = null; return drawResults(); }
     results.replaceChildren(el("p", { className: "soft" }, "Searching…"));
     const asked = words;
+    if (isLink(words)) {
+      try {
+        const song = await songFromLink(words);
+        if (asked !== words) return;
+        words = input.value = ""; found = null;
+        if (list().songs.some((s) => store.songKey(s) === store.songKey(song))) toast(`"${song.title}" is already in this playlist. It now plays this video.`);
+        else { change((p) => p.songs.push(store.keep(song))); toast(`Added "${song.title}" by ${song.artist}.`); }
+        drawResults();
+      } catch (e) { results.replaceChildren(failed(e, look)); }
+      return;
+    }
     try { const { songs } = await search(words, "songs"); if (asked === words) { found = songs; drawResults(); } } catch (e) { results.replaceChildren(failed(e, look)); }
   }
-  const input = el("input", { type: "search", id: "add-words", placeholder: "Song or artist", "aria-label": "Search for songs to add", maxLength: 200 });
+  const input = el("input", { type: "search", id: "add-words", placeholder: "Song, artist or YouTube link", "aria-label": "Search for songs to add", maxLength: 500 });
   const adder = el("section", { className: "part" }, el("h3", {}, "Add songs"),
     el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); words = input.value.trim(); look(); } } }, input, el("button", { className: "solid" }, "Search")), results);
   const page = el("div");
@@ -70,7 +82,7 @@ export function showPlaylist(root, id, { back, openSong }) {
     const name = editing && el("input", { type: "text", className: "nameinput", value: p.name, maxLength: 80, "aria-label": "Playlist name", on: { change: (e) => { const v = e.target.value.trim(); if (v) store.changePlaylist(id, (x) => { x.name = v; }); else e.target.value = list().name; } } });
     const note = editing ? el("input", { type: "text", value: p.note ?? "", maxLength: 200, placeholder: "Description (optional)", "aria-label": "Description", on: { change: (e) => store.changePlaylist(id, (x) => { x.note = e.target.value.trim(); }) } }) : p.note && el("p", {}, p.note);
     page.replaceChildren(
-      el("div", { className: "playlisthead" }, covers(p), el("div", { className: "about" },
+      el("div", { className: "playlisthead" }, p.songs.length ? playArt({ title: p.name }, { label: p.name, cover: covers(p), click: () => playSongs(p.songs) }) : covers(p), el("div", { className: "about" },
         name || el("h2", { tabIndex: -1 }, p.name), note || "",
         el("p", { className: "soft" }, [count(p.songs.length), length(p.songs), `updated ${new Date(p.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`].filter(Boolean).join(", ")),
         el("div", { className: "playbuttons" }, p.songs.length > 0 && !editing && [...playButtons(p.songs).children],

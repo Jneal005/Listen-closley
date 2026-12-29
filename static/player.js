@@ -2,8 +2,9 @@
 //   preview: Apple's 30 second previews
 //   youtube: full songs in YouTube's own player, which must stay visible
 //   apple:   Apple Music's own player; full songs for subscribers who sign in there
-import { $, el, icon, art, button, toast } from "./ui.js";
+import { $, el, icon, art, playArt, button, toast } from "./ui.js";
 import * as store from "./store.js";
+import { videoIn } from "./links.js";
 import { songDetails, youtubeVideos } from "./api.js";
 
 const WAYS = { preview: "Previews", youtube: "YouTube", apple: "Apple Music" };
@@ -15,6 +16,7 @@ const NOTES = {
 const audio = new Audio();
 let queue = [], at = -1, turn = null, playing = false, repeat = false, misses = 0;
 let finder = false; // can the server look up YouTube videos?
+let face = null; // the cover and name in the player, kept while the song stays the same
 let video = null; // YouTube's player, once it's on the page
 
 const way = () => (store.settings.playWith in WAYS ? store.settings.playWith : finder ? "youtube" : "preview");
@@ -56,8 +58,10 @@ async function play(i) {
     if (turn !== mine) return;
     drawAll();
   }
-  if (how === "preview") return playPreview(song, mine);
-  if (how === "apple") return playApple(song);
+  // A song added by its link always has a video, even when the chosen way can't play it.
+  const linked = store.videosFor(song).length > 0;
+  if (how === "preview" && (song.preview_url || !linked)) return playPreview(song, mine);
+  if (how === "apple" && (song.links?.apple_music?.direct || !linked)) return playApple(song);
   return playYouTube(song, mine);
 }
 async function fillIn(song) {
@@ -83,12 +87,12 @@ function previous() {
 export function pause() {
   audio.pause();
   video?.pauseVideo?.();
-  if (way() === "apple" && $("stage").firstChild) { clearStage(); playing = false; drawNow(); } // Apple's player can't be paused from here
+  if ($("stage").querySelector(".applemusic")) { clearStage(); playing = false; drawNow(); } // Apple's player can't be paused from here
 }
-function toggle() {
+export function toggle() {
   if (playing) return pause();
   if (audio.src && audio.src === current()?.preview_url && !audio.ended) return audio.play().catch(() => {});
-  if (way() === "youtube" && video?.getPlayerState?.() === 2) return video.playVideo();
+  if (video?.getPlayerState?.() === 2) return video.playVideo();
   play(at);
 }
 function close() {
@@ -163,13 +167,12 @@ async function playYouTube(song, mine) {
   };
   show();
 }
-const VIDEO = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})(?![\w-])/;
 function askForLink(song, why) {
   clearStage();
   const input = el("input", { type: "text", inputMode: "url", id: "video-link", placeholder: "https://www.youtube.com/watch?v=…", required: true, autocomplete: "off" });
   $("stage").replaceChildren(el("form", { className: "asklink", on: { submit: (e) => {
     e.preventDefault();
-    const id = input.value.match(VIDEO)?.[1];
+    const id = videoIn(input.value);
     if (!id) return toast("That isn't a link to a YouTube video.");
     store.saveVideos(song, [id], true);
     play(at);
@@ -218,12 +221,18 @@ function drawNow() {
   const song = current();
   $("player").hidden = !song;
   document.body.classList.toggle("has-player", !!song);
-  if (!song) return;
+  if (!song) { document.body.dataset.sound = "off"; dispatchEvent(new Event("soundchange")); return; }
   const held = $("now").contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
-  const apple = way() === "apple"; // its own player has the play button
-  $("now").replaceChildren(
-    el("button", { type: "button", className: "what", "aria-label": `${song.title} by ${song.artist}, see song page`, on: { click: () => dispatchEvent(new CustomEvent("opensong", { detail: { ...song } })) } },
-      art(song), el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, song.artist))),
+  const apple = way() === "apple" && !video; // its own player has the play button
+  if (face?.song !== song || face.art_url !== song.art_url) {
+    face = el("div", { className: "what" }, playArt(song),
+      el("button", { type: "button", className: "open", "aria-label": `${song.title} by ${song.artist}, see song page`, on: { click: () => dispatchEvent(new CustomEvent("opensong", { detail: { ...song } })) } },
+        el("b", {}, song.title), el("span", { className: "soft" }, song.artist)));
+    Object.assign(face, { song, art_url: song.art_url });
+  }
+  document.body.dataset.sound = playing ? "on" : "off";
+  dispatchEvent(new Event("soundchange"));
+  $("now").replaceChildren(face,
     el("div", { className: "controls" },
       round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),
@@ -249,7 +258,7 @@ function drawRest() {
       round("repeat", "Repeat the list", () => { repeat = !repeat; drawAll(); }, { "aria-pressed": String(repeat) }),
       round("close", "Close the player", close)),
     coming.length ? el("ol", { className: "rows" }, coming.slice(0, 50).map((s, i) => el("li", {},
-      el("button", { type: "button", className: "open", on: { click: () => play(at + 1 + i) } }, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist))),
+      el("button", { type: "button", className: "open whole", on: { click: () => play(at + 1 + i) } }, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist))),
       round("close", `Remove ${s.title} from the queue`, () => { queue.splice(at + 1 + i, 1); drawAll(); }))))
       : el("p", { className: "soft" }, "Nothing else in the queue."),
     coming.length > 50 && el("p", { className: "soft" }, `And ${coming.length - 50} more.`),

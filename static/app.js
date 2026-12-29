@@ -1,12 +1,12 @@
 import { record, MicError } from "./recorder.js";
 import { mountLogo, playLogo, feedLogo } from "./logo.js";
-import { $, el, button, icon, shelf, songRow, toast } from "./ui.js";
+import { $, el, arrive, button, icon, shelf, songRow, toast } from "./ui.js";
 import * as store from "./store.js";
-import { loadConfig, identify, passcode, topSongs } from "./api.js";
+import { loadConfig, albumPage, identify, passcode, topSongs } from "./api.js";
 import { showSong, stopPreview, key } from "./song.js";
 import { showLibrary, showCharts, showSearch, showSettings, chartCountry } from "./views.js";
 import { showDiscover } from "./discover.js";
-import { mountPlayer, setFinder, pause } from "./player.js";
+import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent } from "./player.js";
 import { showPlaylist, songMenu } from "./playlists.js";
 import { showArtist, showAlbum } from "./catalog.js";
 
@@ -50,6 +50,7 @@ function go() {
   const who = id ? { id } : here.artist;
   const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist") && id) ? name : "listen";
   stopPreview();
+  arrive();
   document.body.dataset.view = view;
   for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
@@ -87,6 +88,7 @@ function showLatest() {
 async function showPopular() {
   try {
     const { songs } = await topSongs(chartCountry());
+    if (songs.length) arrive();
     if (songs.length) $("popular").replaceChildren(el("div", { className: "row" }, el("h2", {}, "Popular now"), el("a", { href: "#charts", className: "quiet" }, "See the chart")),
       el("ol", { className: "rows" }, songs.slice(0, 8).map((s, i) => songRow(s, openSong, { rank: i + 1 }))));
   } catch { /* the listen screen works without it */ }
@@ -112,7 +114,32 @@ addEventListener("opensong", (e) => { document.body.classList.remove("player-ope
 addEventListener("playerstart", stopPreview); // one sound at a time
 addEventListener("previewstart", pause);
 const redraw = () => { if (document.body.dataset.view === "playlist") $("view-playlist").redraw?.(); };
-addEventListener("playerchange", redraw);
+
+// Covers: press one to play it, press it again to pause. The one playing is marked everywhere.
+addEventListener("playfrom", ({ detail: { song, list } }) => (isCurrent(song) ? toggle() : playSongs(list, list.indexOf(song))));
+addEventListener("playalbum", async ({ detail: album }) => {
+  toast(`Opening "${album.title}"…`);
+  try {
+    const { songs } = await albumPage(album.id);
+    if (!songs.length) return toast("Apple doesn't list the songs on this album.");
+    $("toast").hidden = true;
+    playSongs(songs.map((s) => ({ ...s, art_url: s.art_url ?? album.art_url })));
+  } catch { toast("Couldn't open this album. Try again in a minute."); }
+});
+function mark() {
+  const sounding = document.body.dataset.sound === "on";
+  for (const b of document.querySelectorAll(".play")) {
+    if (!b.song) continue;
+    const on = isCurrent(b.song);
+    b.classList.toggle("on", on);
+    b.closest("li")?.classList.toggle("playing", on);
+    b.setAttribute("aria-label", `${on && sounding ? "Pause" : "Play"} ${b.label}`);
+  }
+}
+let marking = 0;
+const markSoon = () => { cancelAnimationFrame(marking); marking = requestAnimationFrame(mark); };
+new MutationObserver(markSoon).observe(document.querySelector("main"), { childList: true, subtree: true });
+addEventListener("soundchange", markSoon);
 addEventListener("playlistschange", () => { redraw(); if (document.body.dataset.view === "library") showLibrary($("view-library"), links); });
 $("sheet").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
@@ -189,6 +216,18 @@ async function sendAgain() {
   try { await send(clip, false); } finally { abort = null; setState("idle"); }
 }
 
+// While nothing is happening, the picture on the button drifts slowly.
+let drift = 0, last = 0;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+function idle(now) {
+  requestAnimationFrame(idle);
+  if (still.matches || document.hidden || state !== "idle" || document.body.dataset.view !== "listen" || now - last < 33) return;
+  drift += Math.min(now - last, 100) * 0.0009;
+  last = now;
+  draw();
+}
+requestAnimationFrame(idle);
+
 // Playing songs show as bars; humming shows as one tune line.
 function draw() {
   const c = $("level"), dpr = window.devicePixelRatio || 1;
@@ -197,7 +236,7 @@ function draw() {
   g.strokeStyle = getComputedStyle(document.body).getPropertyValue("--on");
   g.lineCap = g.lineJoin = "round";
   const live = state === "recording", n = levels.length, step = w / n;
-  const value = (i) => (live ? levels[i] : mode === "hum" ? 0.5 + 0.35 * Math.sin(i * 0.95) : 0.25 + 0.5 * Math.abs(Math.sin(i * 1.3) * Math.cos(i * 0.4)));
+  const value = (i) => (live ? levels[i] : mode === "hum" ? 0.5 + 0.35 * Math.sin(i * 0.95 + drift) : 0.25 + 0.5 * Math.abs(Math.sin(i * 1.3 + drift) * Math.cos(i * 0.4 - drift * 0.4)));
   g.beginPath();
   g.lineWidth = step * 0.5;
   if (mode === "listen") {

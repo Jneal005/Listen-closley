@@ -50,3 +50,47 @@ def test_other_websites_and_no_key(start):
     assert c.get("/api/youtube?title=Hey").status_code == 503
     assert c.get("/api/config").json()["youtube"] is False
     assert asked == []
+
+
+ROW = {"wrapperType": "track", "kind": "song", "trackName": "Hey", "artistName": "Ann Lee", "artistId": 7, "trackViewUrl": "https://music.apple.com/1"}
+
+
+@pytest.fixture
+def paste(tmp_path):
+    def go(name, channel, status=200, rows=(ROW,)):
+        def handle(request):
+            if request.url.host == "www.youtube.com":
+                assert request.url.params["url"].endswith("v=abcdefghijk")
+                return httpx.Response(status, json={"title": name, "author_name": channel})
+            return httpx.Response(200, json={"results": list(rows)})
+        c = TestClient(create_app(Settings(data_dir=tmp_path), httpx.AsyncClient(transport=httpx.MockTransport(handle))))
+        return c.get("/api/youtube/song?id=abcdefghijk")
+    return go
+
+
+@pytest.mark.parametrize("name,channel,known,title,artist", [
+    ("Ann Lee - Hey (Official Video)", "AnnLeeVEVO", True, "Hey", "Ann Lee"),
+    ("Hey", "Ann Lee - Topic", True, "Hey", "Ann Lee"),
+    ("Ann Lee – Hey [Official Lyric Video]", "Some Label", True, "Hey", "Ann Lee"),
+    ("Ann Lee - Hey (Live at Home)", "Ann Lee", False, "Hey (Live at Home)", "Ann Lee"),
+    ("Hey - Ann Lee cover", "Bob", False, "Ann Lee cover", "Hey"),
+    ("My cat sings &amp; dances", "Bob", False, "My cat sings & dances", "Bob"),
+    ("Bob - Hey Hey My Song", "Bob", False, "Hey Hey My Song", "Bob"),
+])
+def test_a_pasted_link_becomes_a_song(paste, name, channel, known, title, artist):
+    song = paste(name, channel).json()["song"]
+    assert (song["title"], song["artist"], song["artist_id"] == 7) == (title, artist, known)
+    assert song["links"]["youtube"] == {"url": "https://www.youtube.com/watch?v=abcdefghijk", "direct": True}
+    assert known or song["art_url"] == "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg"
+
+
+@pytest.mark.parametrize("status,code,answer", [(401, "youtube_blocked", 404), (404, "youtube_missing", 404), (500, "youtube_down", 503)])
+def test_links_that_do_not_work(paste, status, code, answer):
+    r = paste("", "", status)
+    assert (r.status_code, r.json()["error"]["code"]) == (answer, code)
+
+
+def test_only_video_ids_are_accepted(start):
+    c, asked = start()
+    assert c.get("/api/youtube/song?id=../../../etc").status_code == 422
+    assert asked == []

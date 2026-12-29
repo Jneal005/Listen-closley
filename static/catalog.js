@@ -1,7 +1,7 @@
 // Artist pages, album pages and search results.
-import { playButtons } from "./player.js";
+import { playButtons, playSongs } from "./player.js";
 import { addToPlaylist } from "./playlists.js";
-import { el, art, button, moreButton, songRow, albumGrid, failed, backButton } from "./ui.js";
+import { el, art, playArt, arrive, button, moreButton, songRow, albumGrid, failed, backButton } from "./ui.js";
 import { search, artistPage, albumPage } from "./api.js";
 
 // Shows "loading", then the result, unless the person has moved on meanwhile.
@@ -10,7 +10,7 @@ export async function load(root, before, get, draw) {
   root.replaceChildren(...before, el("p", { className: "soft" }, "Loading…"));
   try {
     const data = await get();
-    if (root.turn === turn) root.replaceChildren(...before, ...draw(data).filter(Boolean));
+    if (root.turn === turn) { arrive(); root.replaceChildren(...before, ...draw(data).filter(Boolean)); }
     return data;
   } catch (e) {
     if (root.turn === turn) root.replaceChildren(...before, failed(e, () => load(root, before, get, draw)));
@@ -38,7 +38,7 @@ export const showArtist = (root, who, { back, openSong, openAlbum }) => load(roo
 export const showAlbum = (root, id, { back, openSong, openArtist }) => load(root, [backButton(back)], () => albumPage(id), (a) => {
   const total = a.songs.reduce((n, s) => n + (s.seconds ?? 0), 0);
   return [el("div", { className: "albumpage" },
-    el("div", { className: "cover" }, art(a)),
+    el("div", { className: "cover" }, a.songs.length ? playArt(a, { click: () => playSongs(a.songs) }) : art(a)),
     el("div", { className: "about" },
       el("h2", { tabIndex: -1 }, a.title),
       el("button", { type: "button", className: "artist", "aria-label": `${a.artist}, see artist`, on: { click: () => openArtist(a.artist_id ? { id: a.artist_id } : { name: a.artist }) } }, a.artist, el("small", {}, "See artist")),

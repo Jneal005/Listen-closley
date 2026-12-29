@@ -1,5 +1,5 @@
 // The full page for one song.
-import { el, icon, backButton, art, shelf, toast, undoable } from "./ui.js";
+import { el, icon, playArt, backButton, shelf, toast, undoable } from "./ui.js";
 import { playSongs } from "./player.js";
 import { addToPlaylist } from "./playlists.js";
 import * as store from "./store.js";
@@ -12,6 +12,7 @@ export const stopPreview = () => player.pause();
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export function showSong(root, song, { open, back, openArtist, openAlbum }) {
+  let cover = null, shown = null, rest = [];
   const draw = (more = [], loading = false) => {
     const entry = store.find(song), first = store.settings.service in SERVICES ? store.settings.service : "spotify";
     const link = (key, main) => el("a", { href: song.links[key].url, target: "_blank", rel: "noopener noreferrer", className: main ? "solid" : "outline" },
@@ -32,10 +33,12 @@ export function showSong(root, song, { open, back, openArtist, openAlbum }) {
       undoable("Removed from your library.", () => { store.save(before); draw(more, loading); });
     } } }, icon("trash"));
 
+    rest = more;
+    if (!cover || shown !== song.art_url) { shown = song.art_url; cover = playArt(song, { click: () => dispatchEvent(new CustomEvent("playfrom", { detail: { song, list: [song, ...rest] } })) }); Object.assign(cover, { song, label: `${song.title} by ${song.artist}` }); }
     root.replaceChildren(
       backButton(back),
       el("article", { className: "songpage" },
-        el("div", { className: "cover" }, art(song)),
+        el("div", { className: "cover" }, cover),
         el("div", { className: "about" },
           el("h2", { tabIndex: -1 }, song.title),
           el("button", { type: "button", className: "artist", "aria-label": `${song.artist}, see artist`, on: { click: () => openArtist(song.artist_id ? { id: song.artist_id } : { name: song.artist }) } }, song.artist, el("small", {}, "See artist")),
