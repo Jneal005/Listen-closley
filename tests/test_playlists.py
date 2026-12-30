@@ -2,6 +2,7 @@ import os
 """Playlists and the player, in a real browser. Apple and YouTube are stand-ins."""
 import io
 import json
+import math
 import wave
 
 import pytest
@@ -513,6 +514,53 @@ def test_collapse_the_player(page):
     page.get_by_role("button", name="Close the player").click()
     expect(page.locator("#player")).to_be_hidden()
     expect(page.locator("#stage iframe")).to_have_count(0)
+    assert page.problems == []
+
+
+def beats(seconds=10, every=0.5):
+    """A thump twice a second, as a preview."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+        w.writeframes(b"".join(int(20000 * math.exp(-14 * (i / 8000 % every)) * math.sin(i * 0.07)).to_bytes(2, "little", signed=True) for i in range(int(8000 * seconds))))
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("phone", [False, True])
+def test_the_sphere_moves_to_the_song(page, phone):
+    page = page(finder=True, phone=phone, playlists=[{"id": 5, "name": "Road trip", "at": 1, "songs": [{**song(t), "art_url": "https://is1-ssl.mzstatic.com/a.svg"} for t in ("One", "Two", "Three")]}])
+    page.route("https://is1-ssl.mzstatic.com/**", lambda r: r.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#3b2a8c"/><stop offset="1" stop-color="#e8476a"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/><circle cx="150" cy="130" r="70" fill="#ffd166"/></svg>'))
+    page.route("https://audio-ssl.itunes.apple.com/**", lambda r: r.fulfill(body=beats(), content_type="audio/wav", headers={"Access-Control-Allow-Origin": "*"}))
+    page.route("**/api/youtube?*", lambda r: r.fulfill(json={"ids": ["aaaaaaaaaaa"]}))
+    # The preview's beat is found: loud on the thump, quiet before the next one.
+    page.evaluate("location.hash = '#playlist-5'")
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    page.evaluate("async () => { const { hear } = await import('/hear.js'); const { current } = await import('/player.js'); for (let i = 0; i < 50 && !hear(current()); i++) await new Promise((r) => setTimeout(r, 100)); }")
+    loud, quiet, shape = page.evaluate("async () => { const { hear, loudness } = await import('/hear.js'); const { current } = await import('/player.js'); const s = current(), h = hear(s); return [Math.max(...[2, 2.025, 2.05, 2.075].map((t) => loudness(s, h, t))), loudness(s, h, 2.45), h.slice(78, 102).map((v) => +v.toFixed(2)).join(' ')]; }")
+    assert loud > 0.7 and quiet < 0.2, shape
+    video = page.locator("#stage iframe")
+    kind = "phone" if phone else "laptop"
+    def look(name):
+        page.wait_for_timeout(700)
+        if os.getenv("SHOTS"): page.screenshot(path=os.getenv("SHOTS") + f"/50-{kind}-{name}.png")
+        b, v = page.locator(".ball").bounding_box(), video.bounding_box()
+        assert b["width"] > 90 and v["width"] >= 200 and v["height"] >= 200
+        assert b["y"] + b["height"] <= v["y"] or b["x"] + b["width"] <= v["x"]
+        # Nothing lies over the video, and all of it is on the screen.
+        assert page.evaluate("([x, y, w, h]) => [[3, 3], [w / 2, h / 2], [w - 3, h - 3]].every(([a, b]) => document.elementFromPoint(x + a, y + b)?.tagName === 'IFRAME')", [v["x"], v["y"], v["width"], v["height"]])
+    look("first")
+    if not phone:  # the play button isn't behind the video
+        box = page.locator("#now").get_by_role("button", name="Pause", exact=True).bounding_box()
+        assert box["y"] + box["height"] < video.bounding_box()["y"]
+    page.get_by_role("button", name="Up next" if phone else "Collapse").click()
+    look("second")
+    page.locator("#now").get_by_role("button", name="Pause", exact=True).click()
+    page.locator(".ball").click()  # pressing the picture plays it
+    page.wait_for_function("() => fakeVideo.state === 1")
+    page.locator("#rest input[value=preview]").evaluate("(b) => b.click()")
+    expect(page.locator("#stage iframe")).to_have_count(0)
+    page.wait_for_timeout(500)
+    if os.getenv("SHOTS"): page.screenshot(path=os.getenv("SHOTS") + f"/50-{kind}-preview.png")
     assert page.problems == []
 
 
