@@ -12,6 +12,7 @@ import { showBring } from "./bring.js";
 import { watch } from "./fillin.js";
 import { startAccount } from "./account.js";
 import { startUpdates } from "./update.js";
+import { drawAdd } from "./install.js";
 import { showLyrics } from "./lyrics.js";
 import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent } from "./player.js";
@@ -65,7 +66,7 @@ function go() {
   for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "lyrics", "import"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   const root = $(`view-${view}`), back = here.inside ? links.back : () => { location.hash = "#listen"; };
-  if (view === "listen") { showLatest(); showPopular(); draw(); }
+  if (view === "listen") { drawAdd(); showLatest(); showPopular(); draw(); }
   if (view === "discover") showDiscover(root, links, chartCountry());
   if (view === "library") showLibrary(root, links);
   if (view === "charts") showCharts(root, openSong);

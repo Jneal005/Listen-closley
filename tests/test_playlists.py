@@ -1,3 +1,4 @@
+import os
 """Playlists and the player, in a real browser. Apple and YouTube are stand-ins."""
 import io
 import json
@@ -496,8 +497,22 @@ def test_collapse_the_player(page):
     page.reload()  # remembered
     page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
     expect(page.get_by_role("button", name="Collapse")).to_be_hidden()
+    page.wait_for_function("() => self.fakeVideo?.state === 1")
+    shut = page.get_by_role("button", name="Close the player").bounding_box()
+    video = page.locator("#stage iframe").bounding_box()
+    assert shut["y"] + shut["height"] <= video["y"] + 1 and video["width"] >= 200 and video["height"] >= 200  # the X never covers the video
+    assert page.locator("#stage").evaluate("(s) => getComputedStyle(s).borderTopWidth") == "2px"
+    if os.getenv("SHOTS"): page.screenshot(path=os.getenv("SHOTS") + "/21-small-player.png")
     page.get_by_role("button", name="Expand player").click()
     expect(page.locator("#rest")).to_be_visible()
+    page.get_by_role("button", name="Collapse").click()
+    if os.getenv("SHOTS"):
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(500)
+        page.screenshot(path=os.getenv("SHOTS") + "/24-phone-player.png")
+    page.get_by_role("button", name="Close the player").click()
+    expect(page.locator("#player")).to_be_hidden()
+    expect(page.locator("#stage iframe")).to_have_count(0)
     assert page.problems == []
 
 

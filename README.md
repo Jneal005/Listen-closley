@@ -30,10 +30,17 @@ Restart `start.bat` after changing `.env`.
 
 ### How well humming works
 
-Measured on MTG-QBH (118 recordings of 17 people singing from memory, CC BY 4.0), using 13 seconds from each. When the song was in
-the collection (79 recordings), the right one came first 65% of the time and was in the top five 71% of the time. Across all 118,
-including songs the collection lacks, it came first 43% of the time. The confidence scores were set using the same recordings, so expect
-somewhat less in real use. Whistling and humming without words haven't been measured separately.
+Measured on 13 seconds or less from real people, against the whole collection:
+
+| Recordings | Right song first | In the top five |
+| --- | --- | --- |
+| Singing, song is in the collection (79) | 65% | 71% |
+| Humming, that part of the song is in the collection (81) | 68% | 77% |
+| Singing, any song (118) | 43% | 48% |
+| Humming, song is in the collection but often another part of it (214) | 51% | 57% |
+
+Singing is MTG-QBH (CC BY 4.0), humming is CHAD-Hummings (CC BY-NC 4.0). Scores of 60% or more were right 117 times out of 122.
+Whistling hasn't been measured.
 
 `app/melodies.npz` may only be used non-commercially: see `app/melodies-LICENSE.md`. To rebuild it, see `app/build_melodies.py`.
 

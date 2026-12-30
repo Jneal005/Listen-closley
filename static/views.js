@@ -1,5 +1,6 @@
 // Library, charts, search and settings.
 import { updatePanel } from "./update.js";
+import { addPanel } from "./install.js";
 import { el, arrive, button, icon, songRow, moreButton, albumGrid, undoable, toast, failed } from "./ui.js";
 import { playlistWall } from "./playlists.js";
 import { playButtons } from "./player.js";
@@ -193,24 +194,17 @@ function select(label, options, value, change) {
   return el("label", { className: "pick" }, el("span", {}, label),
     el("select", { on: { change: (e) => change(e.target.value) } }, options.map(([v, t]) => el("option", { value: v, selected: v === value }, t))));
 }
-let installer = null;
-addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installer = e; });
-
 export function showSettings(root) {
-  const s = store.settings, installed = matchMedia("(display-mode: standalone)").matches;
+  const s = store.settings;
   const check = (key, title, note) => el("label", { className: "check" }, el("span", {}, el("b", {}, title), el("span", { className: "soft" }, note)),
     el("input", { type: "checkbox", checked: s[key], on: { change: (e) => store.set(key, e.target.checked) } }));
-  const install = () => {
-    if (installer) installer.prompt();
-    else toast(/iPhone|iPad/.test(navigator.userAgent) ? "In Safari, press Share, then Add to Home Screen." : "Open your browser's menu and choose Install or Add to Home screen.");
-  };
   root.replaceChildren(el("h2", { className: "title" }, "Settings"),
     el("div", { className: "panels" }, accountPanel(), updatePanel(), el("div", { className: "panel settings" },
       select("Appearance", [["auto", "Same as device"], ["light", "Light"], ["dark", "Dark"]], s.theme, (v) => { store.set("theme", v); self.applyTheme(); }),
       select("Open songs in", [["spotify", "Spotify"], ["youtube", "YouTube"], ["apple_music", "Apple Music"]], s.service, (v) => store.set("service", v)),
       check("keepTrying", "Keep trying", "If there's no match, listen again, up to 3 times. Each try uses one song lookup."),
       navigator.vibrate && check("vibrate", "Vibrate when a song is found", "On phones that support it.")),
-    !installed && el("div", { className: "panel" }, el("h3", {}, "Put Listen on your home screen"), el("p", {}, "It opens full screen, like an app."), button("Install", install)),
+    addPanel(),
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. A playing song's clip goes to a song service to be matched. A hummed clip is matched on Listen's own server. Neither is kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
       el("p", {}, "Your library, playlists and settings stay in this browser, and so do song words you add and files you import. If you sign in, they're also saved in your account, so your other devices have them. Settings stay here. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),

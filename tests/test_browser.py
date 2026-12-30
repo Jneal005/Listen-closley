@@ -354,3 +354,48 @@ def test_update_button(open_page):
     assert page.evaluate("[window.old ?? null, localStorage.getItem('kept'), location.hash]") == [None, "yes", "#settings"]
     sync_api.expect(box.get_by_role("button", name="Check for updates")).to_be_visible()
     assert page.problems == []
+
+
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36"
+
+
+def as_phone(page, agent):
+    page.add_init_script(f"Object.defineProperty(navigator, 'userAgent', {{ get: () => {agent!r} }})")
+    page.reload()
+
+
+def test_add_to_home_screen_on_iphone(open_page):
+    page = open_page()
+    sync_api.expect(page.locator("#addhome")).to_be_hidden()  # not a phone
+    as_phone(page, IPHONE)
+    page.get_by_role("button", name="Add to home screen").click()
+    steps = page.locator("#sheet .homesteps li")
+    sync_api.expect(steps).to_have_count(4)
+    sync_api.expect(steps.nth(2)).to_contain_text("Add to Home Screen")
+    page.wait_for_timeout(400)
+    shot(page, "22-home-steps")
+    page.locator("#sheet").get_by_role("button", name="Close").click()
+    page.wait_for_timeout(200)
+    shot(page, "23-home-button")
+    page.get_by_role("button", name="Hide this button").click()
+    page.reload()
+    sync_api.expect(page.locator("#listen-button")).to_be_visible()
+    sync_api.expect(page.locator("#addhome")).to_be_hidden()
+    page.evaluate("location.hash = '#settings'")
+    page.locator("#view-settings").get_by_role("button", name="Add to home screen").click()
+    sync_api.expect(steps).to_have_count(4)
+    assert page.problems == []
+
+
+def test_add_to_home_screen_on_android(open_page):
+    page = open_page()
+    as_phone(page, ANDROID)
+    page.evaluate("""() => { const e = new Event("beforeinstallprompt", { cancelable: true });
+      e.prompt = async () => { self.asked = true; }; e.userChoice = Promise.resolve({ outcome: "accepted" }); dispatchEvent(e); }""")
+    page.get_by_role("button", name="Add to home screen").click()
+    assert page.evaluate("self.asked") is True  # the browser's own question, no steps
+    sync_api.expect(page.locator("#sheet")).to_be_hidden()
+    page.evaluate("dispatchEvent(new Event('appinstalled'))")
+    sync_api.expect(page.locator("#addhome")).to_be_hidden()
+    assert page.problems == []

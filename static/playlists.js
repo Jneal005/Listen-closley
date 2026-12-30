@@ -106,7 +106,7 @@ export function showPlaylist(root, id, { back, openSong }) {
 
 // ---- menus ----
 // Stays off to the side of the player, because nothing may cover YouTube's video.
-function sheet(title, ...parts) {
+export function sheet(title, ...parts) {
   const box = $("sheet");
   box.replaceChildren(el("div", { className: "sheethead" }, el("h2", {}, title), el("button", { type: "button", className: "round", "aria-label": "Close", on: { click: () => box.close() } }, icon("close"))), ...parts.filter(Boolean));
   if (!box.open) box.showModal();

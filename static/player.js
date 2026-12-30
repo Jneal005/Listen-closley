@@ -263,7 +263,8 @@ function resize(small) {
 export function mountPlayer() {
   document.body.classList.toggle("player-small", store.settings.smallPlayer);
   $("player").replaceChildren(
-    el("div", { id: "playerhead" }, el("h2", {}, "Now playing"), el("button", { type: "button", className: "shrink", on: { click: () => resize(true) } }, "Collapse", icon("down"))),
+    el("div", { id: "playerhead" }, el("h2", {}, "Now playing"), el("button", { type: "button", className: "shrink", on: { click: () => resize(true) } }, "Collapse", icon("down")),
+      round("close", "Close the player", close, { className: "round shut" })),
     el("div", { id: "stage" }), el("div", { id: "now" }), el("div", { id: "rest" }));
   // The page keeps clear of the player, whatever its height.
   const heights = new ResizeObserver((all) => all.forEach(({ target: t }) => document.body.style.setProperty(`--${t.id}`, `${t.offsetHeight}px`)));
@@ -337,8 +338,7 @@ function drawRest() {
     el("p", { className: "soft small" }, NOTES[how]),
     el("div", { className: "nexthead" }, el("h2", {}, "Up next"),
       round("shuffle", "Shuffle what's next", () => { queue = [...queue.slice(0, at + 1), ...mix(queue.slice(at + 1))]; drawAll(); }, { disabled: coming.length < 2 }),
-      round("repeat", "Repeat the list", () => { repeat = !repeat; drawAll(); }, { "aria-pressed": String(repeat) }),
-      round("close", "Close the player", close)),
+      round("repeat", "Repeat the list", () => { repeat = !repeat; drawAll(); }, { "aria-pressed": String(repeat) })),
     el("ol", { className: "rows queue", "aria-label": "Songs in the queue" }, queue.map((s, i) => el("li", { className: i === at ? "playing" : "" },
       el("button", { type: "button", className: "open whole", "aria-current": String(i === at), on: { click: () => { if (i !== at) { pressed = s; play(i); } else toggle(); } } }, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist))),
       i !== at && round("close", `Remove ${s.title} from the queue`, () => { queue.splice(i, 1); if (i < at) at--; drawAll(); })))),
