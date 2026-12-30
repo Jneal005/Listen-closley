@@ -203,7 +203,7 @@ async function start() {
         signal: abort.signal,
         onStart: () => setState("recording"),
         onLevel: (rms, left) => {
-          levels.push(Math.min(1, Math.max(0, (20 * Math.log10(rms + 1e-6) + 60) / 48)));
+          levels.push(Math.min(1, Math.max(0, (20 * Math.log10((rms || 0) + 1e-6) + 60) / 48)));
           levels.shift();
           $("label").textContent = String(Math.max(1, Math.ceil(left)));
           if (still.matches) draw();
@@ -326,7 +326,6 @@ document.querySelectorAll("[name=mode]").forEach((r) => r.addEventListener("chan
 addEventListener("keydown", (e) => {
   if (e.code === "Space" && !e.repeat && e.target === document.body && document.body.dataset.view === "listen") { e.preventDefault(); $("listen-button").click(); }
 });
-addEventListener("resize", draw);
 document.querySelector("[name=mode][value=listen]").checked = true;
 setState("idle");
 const came = location.hash.match(/^#settings-(signedin|notsignedin)$/)?.[1];

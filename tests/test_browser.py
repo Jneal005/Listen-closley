@@ -399,3 +399,15 @@ def test_add_to_home_screen_on_android(open_page):
     page.evaluate("dispatchEvent(new Event('appinstalled'))")
     sync_api.expect(page.locator("#addhome")).to_be_hidden()
     assert page.problems == []
+
+
+def test_sphere_stays_when_the_window_changes(open_page):
+    # Phones resize the window whenever the address bar or keyboard comes and goes, or on turning.
+    page = open_page()
+    ball = """() => { const c = document.querySelector("#level"), { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height);
+        let n = 0; for (let i = 3; i < data.length; i += 4) n += data[i] > 8; return n / (data.length / 4); }"""
+    for width, height in ((390, 750), (844, 390), (390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(400)
+        assert page.evaluate(ball) > 0.2
+    assert page.problems == []
