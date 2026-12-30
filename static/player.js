@@ -318,6 +318,7 @@ function drawNow() {
 }
 
 let drawn = null; // the song the list was last drawn for
+let pressed = null; // the song picked in the list. Safari doesn't focus a pressed button, so focus alone can't tell.
 function drawRest() {
   if (!current()) return $("rest").replaceChildren();
   const coming = queue.slice(at + 1), how = way();
@@ -339,13 +340,14 @@ function drawRest() {
       round("repeat", "Repeat the list", () => { repeat = !repeat; drawAll(); }, { "aria-pressed": String(repeat) }),
       round("close", "Close the player", close)),
     el("ol", { className: "rows queue", "aria-label": "Songs in the queue" }, queue.map((s, i) => el("li", { className: i === at ? "playing" : "" },
-      el("button", { type: "button", className: "open whole", "aria-current": String(i === at), on: { click: () => { if (i !== at) play(i); else toggle(); } } }, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist))),
+      el("button", { type: "button", className: "open whole", "aria-current": String(i === at), on: { click: () => { if (i !== at) { pressed = s; play(i); } else toggle(); } } }, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist))),
       i !== at && round("close", `Remove ${s.title} from the queue`, () => { queue.splice(i, 1); if (i < at) at--; drawAll(); })))),
   ].filter(Boolean));
   const rows = $("rest").querySelector(".queue"), row = rows.children[at];
   rows.scrollTop = y;
   scroller.scrollTop = panel;
   if (held >= 0) rows.querySelectorAll(".open")[held]?.focus({ preventScroll: true });
-  else if (drawn !== current()) rows.scrollTop = row.offsetTop - 12;
+  else if (drawn !== current() && pressed !== current()) rows.scrollTop = row.offsetTop - 12;
   drawn = current();
+  if (pressed !== drawn) pressed = null;
 }

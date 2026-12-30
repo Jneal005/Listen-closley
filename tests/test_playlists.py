@@ -729,7 +729,7 @@ def test_up_next_keeps_its_order(page, how):
     for i in (6, 2, 20):
         queue.locator(".open").nth(i).scroll_into_view_if_needed()
         y = queue.evaluate("(q) => q.scrollTop")
-        queue.locator(".open").nth(i).click()
+        queue.locator(".open").nth(i).evaluate("(b) => b.click()")  # like Safari, which gives a pressed button no focus
         expect(now).to_have_text(order[i])
         expect(marked).to_have_text(order[i])
         assert queue.locator("b").all_text_contents() == order
