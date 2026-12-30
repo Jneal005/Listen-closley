@@ -254,13 +254,15 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 .what b, .what .soft { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .what b { font-weight: 650; }
 .icon-thumbdown { transform: rotate(180deg); }
-.keep { display: none; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+.keep { display: none; grid-template-columns: repeat(3, 1fr); gap: .65rem; }
 .keep .outline { flex-direction: column; gap: .2rem; min-height: 54px; padding: .4rem .2rem; border-color: var(--line); font-size: .8rem; white-space: nowrap; }
 .keep .outline:hover { border-color: var(--ink); }
 .keep .icon { width: 1.3rem; height: 1.3rem; }
 .keep [aria-pressed=true] .icon { color: var(--coral); }
 .keep [aria-pressed=true]:not([aria-label=Lyrics]) path { fill: currentColor; }
-.rows .rate { width: 40px; }
+.rows .rate { width: 44px; margin-right: 0; }
+.rows .rate + .rate { margin-left: .5rem; }
+.tools .rate { margin-inline: .25rem; }
 .player-open #now { flex-wrap: wrap; row-gap: .6rem; }
 .player-open .keep { display: grid; order: 1; flex-basis: 100%; padding-right: .5rem; }
 .controls { display: flex; align-items: center; flex: none; }

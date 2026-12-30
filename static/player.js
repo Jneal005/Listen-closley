@@ -303,8 +303,8 @@ function drawNow() {
         dispatchEvent(new Event("playerlike"));
       } } }, icon("heart"), liked ? "Liked" : "Like"),
       el("button", { type: "button", className: "outline", "aria-label": "Add to playlist", on: { click: () => dispatchEvent(new CustomEvent("addsong", { detail: { ...song } })) } }, icon("plus"), "Add to playlist"),
-      thumbs(song, { text: true }), instrumentalButton(song) || "",
-      el("button", { type: "button", className: "outline", "aria-label": "Lyrics", "aria-pressed": String(document.body.dataset.view === "lyrics"), on: { click: () => dispatchEvent(new Event("openlyrics")) } }, icon("lyrics"), "Lyrics")),
+      el("button", { type: "button", className: "outline", "aria-label": "Lyrics", "aria-pressed": String(document.body.dataset.view === "lyrics"), on: { click: () => dispatchEvent(new Event("openlyrics")) } }, icon("lyrics"), "Lyrics"),
+      thumbs(song, { text: true }), instrumentalButton(song) || ""),
     el("div", { className: "controls" },
       round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),
