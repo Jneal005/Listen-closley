@@ -120,6 +120,25 @@ def test_two_devices_and_a_stranger(world):
     assert phone.problems + laptop.problems + bob.problems == []
 
 
+@pytest.mark.parametrize("way", ["address", "return", "reopen"])
+def test_signing_in_ends_in_another_window(world, way):
+    # Home screen apps: Google opens in a window of its own, and the app behind it isn't loaded again.
+    world.device("ann", found_songs=[entry("Laptop song", 9)], playlists=[{"id": 1, "name": "Mine", "at": 1, "songs": []}])
+    app = world.device("ann", sign_in=False)
+    other = app.context.new_page()
+    other.goto(world.url + "/privacy.html")
+    other.request.get(world.url + "/api/account/google")  # ends with the cookie in this browser
+    expect(app.get_by_role("link", name="Sign in with Google")).to_be_visible()
+    if way == "address": app.evaluate("location.hash = '#settings-signedin'")
+    elif way == "return": app.evaluate("dispatchEvent(new Event('focus'))")
+    else: app.reload()
+    expect(app.locator("#account")).to_contain_text("On this device: 1 song and 1 playlist.", timeout=15000)
+    assert app.evaluate("location.hash") == "#settings" and names(app) == {"Mine": []}
+    app.evaluate("location.hash = '#library'")
+    expect(app.locator("#view-library")).to_contain_text("Laptop song")
+    assert app.problems == []
+
+
 def test_sharing_one_browser(world):
     page = world.device("ann", found_songs=[entry("Ann's", 5)])
     page.get_by_role("button", name="Sign out").click()

@@ -286,6 +286,11 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
             return {"id": str(me[0]), "name": me[1], "email": me[3]}
         return await signed_in(request, work)
 
+    @api.get("/here")
+    async def here(request: Request):
+        """Whether this browser holds a session cookie. Pages can't see it themselves. The database isn't asked."""
+        return JSONResponse({"here": bool(request.cookies.get(name(request)))}, headers={"Cache-Control": "no-store"})
+
     @api.post("/signout")
     async def sign_out(request: Request):
         async def work(db, _):

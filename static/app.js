@@ -10,7 +10,7 @@ import { showMix } from "./mixes.js";
 import { showChat } from "./chat.js";
 import { showBring } from "./bring.js";
 import { watch } from "./fillin.js";
-import { startAccount } from "./account.js";
+import { startAccount, lookAgain } from "./account.js";
 import { startUpdates } from "./update.js";
 import { drawAdd } from "./install.js";
 import { showLyrics } from "./lyrics.js";
@@ -328,8 +328,10 @@ addEventListener("keydown", (e) => {
 });
 document.querySelector("[name=mode][value=listen]").checked = true;
 setState("idle");
-const came = location.hash.match(/^#settings-(signedin|notsignedin)$/)?.[1];
-if (came) history.replaceState(null, "", "#settings");
+// Back from Google. Usually the page loads again, but a home screen app can keep its page and only get the new address.
+const fromGoogle = () => { const came = location.hash.match(/^#settings-(signedin|notsignedin)$/)?.[1]; if (came) history.replaceState(null, "", "#settings"); return came; };
+const came = fromGoogle();
+addEventListener("hashchange", () => { const now = fromGoogle(); if (now) lookAgain(now); });
 addEventListener("syncedin", () => { // new things from another device: show them, unless someone is busy on the page
   const { view } = document.body.dataset;
   if (view === "listen") showLatest();

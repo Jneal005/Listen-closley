@@ -2,6 +2,7 @@
 import { $, el, icon, button, toast } from "./ui.js";
 import { me, begin, signOut, deleteAccount, syncNow } from "./sync.js";
 import { account } from "./api.js";
+import { all, playlists } from "./store.js";
 
 let ways = []; // how the server lets people sign in: google, email
 const mail = { address: "", sent: false, busy: false, problem: "" };
@@ -49,6 +50,7 @@ function emailForm(draw) {
     mail.sent && el("p", { className: "soft small" }, "Not there? Look in your spam folder."),
     mail.sent && el("div", { className: "playbuttons" }, button("Send a new code", send, "quiet"), button("Use another address", () => { Object.assign(mail, { sent: false, problem: "" }); draw(true); }, "quiet")));
 }
+const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 const ago = (at) => { const m = Math.round((Date.now() - at) / 60000); return m < 1 ? "just now" : m === 1 ? "a minute ago" : m < 60 ? `${m} minutes ago` : "over an hour ago"; };
 
 let ask = ""; // a question waiting for an answer: "leave" or "delete"
@@ -68,6 +70,7 @@ export function accountPanel() {
     const run = (job, then) => async () => { try { await job(); then?.(); } catch (e) { toast(said(e)); } };
     const leave = (anyway) => run(async () => { if (!(await signOut(anyway))) { ask = "leave"; draw(); } else { ask = ""; toast("You're signed out. Your music is safe in your account."); } });
     fill(el("h3", {}, me.name ? `Hi, ${me.name}` : "You're signed in"), me.email && el("p", { className: "soft" }, me.email), el("p", { role: "status" }, status),
+      el("p", { className: "soft small" }, `On this device: ${count(all().length, "song")} and ${count(playlists().length, "playlist")}.`),
       ask === "leave" ? el("div", {}, el("p", {}, "Your latest changes aren't saved online yet. If you sign out now, they're lost."), el("div", { className: "playbuttons" }, button("Stay signed in", () => { ask = ""; syncNow(); draw(); }), button("Sign out anyway", leave(true), "outline")))
       : ask === "delete" ? el("div", {}, el("p", {}, "This deletes your account and everything saved in it online, for good. What's in this browser stays here."), el("div", { className: "playbuttons" }, button("Keep my account", () => { ask = ""; draw(); }), button("Delete my account", run(async () => { ask = ""; await deleteAccount(); }, () => toast("Your account is deleted.")), "outline")))
       : el("div", { className: "playbuttons" }, button("Save now", () => syncNow(), "outline"), button("Sign out", leave(false), "outline"), button("Delete account", () => { ask = "delete"; draw(); }, "quiet")),
@@ -93,5 +96,14 @@ export async function startAccount(offered, came) {
   if (!ways.length) return;
   if (came === "notsignedin") toast("You weren't signed in. Try again.");
   await begin(came === "signedin");
-  if (came === "signedin" && me.id) toast(me.name ? `Welcome, ${me.name}.` : "You're signed in.");
+  if (came === "signedin") welcome();
 }
+const welcome = () => { if (me.id) toast(me.name ? `Welcome, ${me.name}.` : "You're signed in."); };
+/** Signing in ended in another window, or this page was kept open behind Google's: notice it here too. */
+export async function lookAgain(came) {
+  if (!ways.length || me.id) return;
+  if (came === "notsignedin") return toast("You weren't signed in. Try again.");
+  await begin(came === "signedin");
+  welcome();
+}
+for (const type of ["visibilitychange", "pageshow", "focus"]) addEventListener(type, () => { if (!document.hidden) lookAgain(); }, true);

@@ -116,13 +116,17 @@ addEventListener("trimmed", (e) => {
   for (const [at, k] of e.detail) delete state.seen[`play ${print(`${at} ${k}`)}`];
   syncState.set(state);
 });
-document.addEventListener("visibilitychange", () => { if (me.id && (document.hidden ? timer : Date.now() - me.at > 60000)) { clearTimeout(timer); timer = 0; syncNow(); } });
+document.addEventListener("visibilitychange", () => { if (me.id && (document.hidden ? timer : Date.now() - me.at > 15000)) { clearTimeout(timer); timer = 0; syncNow(); } });
+addEventListener("viewchange", () => { if (me.id && document.body.dataset.view === "library" && Date.now() - me.at > 15000) syncNow(); });
 addEventListener("online", soon);
 
-/** Called when the app opens, and right after signing in. Only asks the server if someone signed in here before. */
-export async function begin(justNow = false) {
+/** Called when the app opens or comes back, and right after signing in. A phone can finish signing in in
+ *  another window, so the server is asked whether this browser has a session. */
+let starting = null;
+export const begin = (justNow = false) => (starting ??= enter(justNow).finally(() => { starting = null; }));
+async function enter(justNow) {
   const state = syncState.get();
-  if (!state && !justNow) return;
+  if (!state && !justNow && !(await account.here().catch(() => ({}))).here) return;
   try {
     const { id, name, email } = await account.who();
     if (state && state.id !== id) { store.clearAll(); for (const type of ["librarychange", "playlistschange", "historychange"]) dispatchEvent(new Event(type)); } // the last person's things don't end up in this account
@@ -131,7 +135,7 @@ export async function begin(justNow = false) {
     tell();
     await syncNow();
   } catch (e) {
-    Object.assign(me, e.code === "signed_out" ? { state: "again" } : { state: "away", problem: "Your account can't be reached right now. Your music is still in this browser." });
+    Object.assign(me, e.code === "signed_out" ? { state: state ? "again" : "out" } : { state: "away", problem: "Your account can't be reached right now. Your music is still in this browser." });
     tell();
   }
 }
