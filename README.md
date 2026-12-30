@@ -56,10 +56,12 @@ The daily cap is approximate there, because Vercel may run several copies of the
 
 ## Accounts (optional)
 
-People can sign in with Google so their library, playlists, likes, thumbs, history and lyrics follow them between devices. It's off until
-`DATABASE_URL` (Postgres, such as Neon's free plan), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. Register
-`https://YOUR-SITE/api/account/back` as the redirect address at Google. The tables are made on first use. No passwords or email addresses
-are stored (`app/accounts.py`, `static/sync.js`). To test, set `TEST_DATABASE_URL` to an empty Postgres database.
+People can sign in with Google or a code sent to their email, so their library, playlists, likes, thumbs, history and lyrics follow them
+between devices. It's off until `DATABASE_URL` (Postgres, such as Neon's free plan) is set, with `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`,
+`MAIL_ADDRESS` and `MAIL_PASSWORD`, or all four. Register `https://YOUR-SITE/api/account/back` as the redirect address at Google. The tables
+are made on first use. There are no passwords. Email addresses are stored only for people who sign in by email. Codes work for 10 minutes and
+5 tries, in the browser that asked; how many are sent per address, network and day is limited (`app/accounts.py`, `app/mail.py`, `static/sync.js`).
+To test, set `TEST_DATABASE_URL` to an empty Postgres database.
 
 ## Recognise your own music offline
 

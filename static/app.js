@@ -342,7 +342,7 @@ try {
   document.title = config.name;
   setFinder(config.youtube);
   startUpdates(config.version);
-  startAccount(!!config.accounts, came).then(() => { if (document.body.dataset.view === "settings" && !$("account")) showSettings($("view-settings")); });
+  startAccount(config.accounts ? config.signin ?? ["google"] : [], came).then(() => { if (document.body.dataset.view === "settings" && !$("account")) showSettings($("view-settings")); });
   if (document.body.dataset.view === "settings") showSettings($("view-settings"));
   mountLogo($("name"), config.name);
   if (state === "idle") setState("idle");

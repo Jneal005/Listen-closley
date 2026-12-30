@@ -36,6 +36,16 @@ def google():
 
 
 @pytest.fixture
+def inbox(monkeypatch):
+    got = []
+
+    async def send(_, to, subject, text):
+        got.append((to, subject, text))
+    monkeypatch.setattr("app.mail.send", send)
+    return got
+
+
+@pytest.fixture
 def new(google, tmp_path):
     def browser(who=None, **kw):
         http = httpx.AsyncClient(transport=httpx.MockTransport(google))
@@ -47,7 +57,7 @@ def new(google, tmp_path):
     if URL:
         import psycopg
         with psycopg.connect(URL, autocommit=True) as db:
-            db.execute("drop table if exists items, sessions, users")
+            db.execute("drop table if exists items, sessions, users, codes")
 
 
 def sign_in(c, google, who):
@@ -165,3 +175,125 @@ def test_database_away(new, google):
     r = c.get("/api/account", headers=OURS)
     assert r.status_code == 503 and "still in this browser" in r.json()["error"]["message"]
     assert sign_in(c, google, "ann").headers["location"].endswith("-notsignedin")
+
+
+MAIL = {"mail_address": "listen@mail.test", "mail_password": "p"}
+
+
+def ask(c, email, **headers):
+    return c.post("/api/account/code", json={"email": email}, headers={**OURS, **headers})
+
+
+def check(c, code):
+    return c.post("/api/account/code/check", json={"code": code}, headers=OURS)
+
+
+def later(minutes):
+    import psycopg
+    with psycopg.connect(URL, autocommit=True) as db:
+        db.execute("update codes set created = created - make_interval(mins => %s)", (minutes,))
+
+
+@needs_database
+def test_signing_in_by_email(new, inbox):
+    c = new(google_id="", google_secret="", **MAIL)
+    assert c.get("/api/config").json()["signin"] == ["email"] and c.get("/api/account/google").status_code == 404
+    r = ask(c, " Ann@Mail.test ")
+    to, subject, text = inbox[0]
+    code = subject[:6]
+    assert r.status_code == 200 and to == "ann@mail.test" and code.isdigit() and code in text and code not in r.text
+    assert check(new(**MAIL), code).status_code == 410  # another browser can't use it
+    assert check(c, "000000" if code != "000000" else "111111").json()["error"]["code"] == "wrong_code"
+    r = check(c, code)
+    assert r.status_code == 200 and "HttpOnly" in r.headers["set-cookie"]
+    me = c.get("/api/account", headers=OURS).json()
+    assert me["email"] == "ann@mail.test"
+    assert check(c, code).status_code == 410  # once only
+    assert sync(c, 0, ("song", "a1", {"x": 1})).json()["saved"]
+    later(2)
+    phone = new(**MAIL)  # the same person on another device
+    ask(phone, "ann@mail.test")
+    assert check(phone, inbox[1][1][:6]).status_code == 200
+    assert phone.get("/api/account", headers=OURS).json()["id"] == me["id"] and len(sync(phone).json()["news"]) == 1
+    import psycopg
+    with psycopg.connect(URL) as db:
+        assert all(code not in str(row) for row in db.execute("select * from codes").fetchall())
+    assert phone.delete("/api/account", headers=OURS).status_code == 200
+    with psycopg.connect(URL) as db:
+        assert [db.execute(f"select count(*) from {t}").fetchone()[0] for t in ("users", "sessions", "codes")] == [0, 0, 0]
+
+
+@needs_database
+def test_codes_run_out(new, inbox):
+    c = new(**MAIL)
+    ask(c, "ann@mail.test")
+    code = inbox[0][1][:6]
+    wrong = f"{(int(code) + 1) % 10**6:06d}"
+    assert [check(c, wrong).status_code for _ in range(5)] == [401, 401, 401, 401, 410]
+    assert check(c, code).status_code == 410  # too many tries
+    later(2)
+    ask(c, "ann@mail.test")
+    later(11)
+    assert check(c, inbox[1][1][:6]).status_code == 410  # too old
+    assert c.get("/api/account", headers=OURS).status_code == 401
+
+
+@needs_database
+def test_inboxes_cant_be_flooded(new, inbox, monkeypatch):
+    c = new(**MAIL)
+    assert ask(c, "ann@mail.test").status_code == 200
+    assert ask(c, "ANN@mail.test").status_code == 429  # straight away
+    for _ in range(4):
+        later(1)
+        assert ask(c, "ann@mail.test").status_code == 200
+    later(1)
+    assert ask(c, "ann@mail.test").status_code == 429 and len(inbox) == 5
+    assert ask(c, "bob@mail.test").status_code == 200
+    monkeypatch.setattr("app.accounts.PER_PLACE", 6)
+    assert ask(c, "cat@mail.test").status_code == 429
+    assert ask(c, "cat@mail.test", **{"X-Real-IP": "9.9.9.9"}).status_code == 200
+    monkeypatch.setattr("app.accounts.PER_DAY", 7)
+    assert ask(c, "dan@mail.test", **{"X-Real-IP": "8.8.8.8"}).status_code == 429
+
+
+@needs_database
+def test_odd_email_requests(new, inbox, monkeypatch):
+    c = new(**MAIL)
+    for bad in ("", "ann", "a b@c.d", "ann@mail.test\nBcc: x@y.z", "ann@mail", "a@b.c,d@e.f", "x" * 70 + "@y.zz"):
+        assert ask(c, bad).status_code == 422
+    assert c.post("/api/account/code", json={"email": "a@b.cd"}).status_code == 403  # not from our page
+    assert ask(new(), "a@b.cd").status_code == 404  # not set up
+    assert not inbox
+
+    async def broken(*_):
+        raise OSError
+    monkeypatch.setattr("app.mail.send", broken)
+    assert ask(c, "a@b.cd").json()["error"]["code"] == "mail_down"
+
+
+@needs_database
+def test_older_databases_are_brought_up_to_date(new, google, inbox):
+    import psycopg
+    with psycopg.connect(URL, autocommit=True) as db:
+        db.execute("create table users (id bigint generated always as identity primary key, google_id text not null unique, name text not null default '', rev bigint not null default 0, created timestamptz not null default now())")
+        db.execute("insert into users (google_id, name) values ('ann', 'Ann')")
+    assert new("ann").get("/api/account", headers=OURS).json() == {"id": "1", "name": "Ann", "email": None}
+    c = new(**MAIL)
+    ask(c, "ann@mail.test")
+    assert check(c, inbox[0][1][:6]).status_code == 200
+
+
+def test_the_email_itself(monkeypatch):
+    from app import mail
+    sent = []
+
+    class Server:
+        def __init__(self, host, port, timeout, context): sent.append((host, port))
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def login(self, *who): sent.append(who)
+        def send_message(self, m): sent.append(m)
+    monkeypatch.setattr("smtplib.SMTP_SSL", Server)
+    mail.deliver(Settings(**MAIL), "ann@mail.test", "123456 is your Listen code", "Hello")
+    assert sent[0] == ("smtp.gmail.com", 465) and sent[1] == ("listen@mail.test", "p")
+    assert sent[2]["To"] == "ann@mail.test" and sent[2]["From"] == "Listen <listen@mail.test>"

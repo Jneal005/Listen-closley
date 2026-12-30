@@ -77,6 +77,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             "version": version,
             "youtube": bool(youtube),
             "accounts": s.accounts_ready,
+            "signin": s.signin if s.accounts_ready else [],
             "locked": bool(s.passcode),
             "modes": {m: {"ready": bool(chains[m]), "seconds": SECONDS[m]} for m in ("listen", "hum")},
         }
@@ -235,7 +236,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             return fail(503 if exc.code == "youtube_down" else 404, exc.code, exc.message)
 
     if s.accounts_ready:
-        app.include_router(accounts(s.database_url, s.google_id, s.google_secret, s.site, http))
+        app.include_router(accounts(s, http))
 
     @app.get("/")
     async def index():

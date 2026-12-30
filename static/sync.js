@@ -5,7 +5,7 @@ import { account } from "./api.js";
 
 const { synced, syncState } = store;
 const KINDS = Object.keys(synced);
-export const me = { name: "", id: null, state: "out", at: 0, problem: "" }; // state: out, in, busy, again (signed out by the server)
+export const me = { name: "", email: null, id: null, state: "out", at: 0, problem: "" }; // state: out, in, busy, again (signed out by the server)
 const tell = () => dispatchEvent(new Event("accountchange"));
 
 // A short fingerprint, to see what changed since the last time without keeping two copies.
@@ -124,10 +124,10 @@ export async function begin(justNow = false) {
   const state = syncState.get();
   if (!state && !justNow) return;
   try {
-    const { id, name } = await account.who();
+    const { id, name, email } = await account.who();
     if (state && state.id !== id) { store.clearAll(); for (const type of ["librarychange", "playlistschange", "historychange"]) dispatchEvent(new Event(type)); } // the last person's things don't end up in this account
     if (!state || state.id !== id) syncState.set({ id, cursor: 0, seen: {} });
-    Object.assign(me, { id, name, state: "in" });
+    Object.assign(me, { id, name, email, state: "in" });
     tell();
     await syncNow();
   } catch (e) {
@@ -141,7 +141,7 @@ export async function signOut(anyway = false) {
   await account.signOut();
   clearTimeout(timer);
   store.clearAll();
-  Object.assign(me, { id: null, name: "", state: "out", problem: "" });
+  Object.assign(me, { id: null, name: "", email: null, state: "out", problem: "" });
   tell();
   return true;
 }
@@ -149,6 +149,6 @@ export async function deleteAccount() {
   await account.remove();
   clearTimeout(timer);
   syncState.forget();
-  Object.assign(me, { id: null, name: "", state: "out", problem: "" });
+  Object.assign(me, { id: null, name: "", email: null, state: "out", problem: "" });
   tell();
 }

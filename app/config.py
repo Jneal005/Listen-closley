@@ -26,12 +26,23 @@ class Settings:
     database_url: str = ""
     google_id: str = ""
     google_secret: str = ""
+    mail_address: str = ""
+    mail_password: str = ""
+    mail_user: str = ""  # only if it differs from the address
+    mail_host: str = "smtp.gmail.com"
+    mail_port: int = 465
     site: str = ""
     data_dir: Path = ROOT / "data"
 
     @property
     def accounts_ready(self) -> bool:
-        return bool(self.database_url and self.google_id and self.google_secret)
+        return bool(self.database_url and self.signin)
+
+    @property
+    def signin(self) -> list[str]:
+        """The ways to sign in that are set up."""
+        google, email = self.google_id and self.google_secret, self.mail_address and self.mail_password
+        return ["google"] * bool(google) + ["email"] * bool(email)
 
     @property
     def acr_ready(self) -> bool:
@@ -60,6 +71,11 @@ def load_settings() -> Settings:
         database_url=get("DATABASE_URL"),
         google_id=get("GOOGLE_CLIENT_ID"),
         google_secret=get("GOOGLE_CLIENT_SECRET"),
+        mail_address=get("MAIL_ADDRESS"),
+        mail_password="".join(get("MAIL_PASSWORD").split()) if "gmail" in (get("MAIL_HOST") or "gmail") else get("MAIL_PASSWORD"),  # Google shows it with spaces
+        mail_user=get("MAIL_USER"),
+        mail_host=get("MAIL_HOST") or "smtp.gmail.com",
+        mail_port=int(get("MAIL_PORT") or 465),
         site=get("SITE_URL").rstrip("/") or (f"https://{get('VERCEL_PROJECT_PRODUCTION_URL')}" if hosted and get("VERCEL_PROJECT_PRODUCTION_URL") else ""),
         # Vercel only allows writing to its temporary folder.
         data_dir=Path(get("DATA_DIR") or ("/tmp/listen" if hosted else ROOT / "data")),

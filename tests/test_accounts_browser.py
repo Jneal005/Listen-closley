@@ -15,7 +15,7 @@ from starlette.routing import Route
 from app.config import Settings
 from app.main import create_app
 
-from .test_accounts import URL, Google
+from .test_accounts import URL, Google, inbox  # noqa: F401
 from .test_browser import sync_api
 from .test_import import library, names
 
@@ -24,12 +24,12 @@ expect = sync_api.expect
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
+def world(tmp_path, monkeypatch, inbox):
     import os
     import psycopg
     google = Google()
     reply = lambda r: google(r) if "googleapis" in str(r.url) else httpx.Response(200, json={"results": [], "feed": {"results": []}})
-    app = create_app(Settings(data_dir=tmp_path, database_url=URL, google_id="id", google_secret="s"), httpx.AsyncClient(transport=httpx.MockTransport(reply)))
+    app = create_app(Settings(data_dir=tmp_path, database_url=URL, google_id="id", google_secret="s", mail_address="listen@mail.test", mail_password="p"), httpx.AsyncClient(transport=httpx.MockTransport(reply)))
 
     def consent(request):  # Google's page, where the person picks their account
         google.nonce = request.query_params["nonce"]
@@ -62,12 +62,12 @@ def world(tmp_path, monkeypatch):
             if sign_in:
                 enter(page)
             return page
-        yield SimpleNamespace(device=device, url=url)
+        yield SimpleNamespace(device=device, url=url, inbox=inbox)
         b.close()
     server.should_exit = True
     thread.join(5)
     with psycopg.connect(URL, autocommit=True) as db:
-        db.execute("drop table if exists items, sessions, users")
+        db.execute("drop table if exists items, sessions, users, codes")
 
 
 def enter(page):
@@ -165,3 +165,30 @@ def test_big_library(world):
     two = world.device("ann")
     assert len(library(two)) == 6000 and library(two)[0][0] == "Song number 0"
     assert one.problems + two.problems == []
+
+
+def test_email_sign_in(world):
+    page = world.device("ann", sign_in=False)
+    box = page.locator("#account")
+    shots = __import__("os").getenv("SHOTS")
+    if shots: page.screenshot(path=shots + "/30-signin.png")
+    box.get_by_label("Sign in with your email").fill("ann@mail.test")
+    box.get_by_role("button", name="Email me a code").click()
+    code = box.get_by_label("Type the code we sent to ann@mail.test")
+    expect(code).to_be_focused()
+    right = world.inbox[0][1][:6]
+    code.fill("000000" if right != "000000" else "111111")
+    box.get_by_role("button", name="Sign in", exact=True).click()
+    expect(box.get_by_role("alert")).to_contain_text("isn't right")
+    if shots: page.screenshot(path=shots + "/31-code.png")
+    box.get_by_role("button", name="Send a new code").click()
+    expect(box.get_by_role("alert")).to_contain_text("just sent")
+    code.fill(f"{right[:3]} {right[3:]}")
+    code.press("Enter")
+    expect(box).to_contain_text("Everything is saved online", timeout=15000)
+    expect(box).to_contain_text("ann@mail.test")
+    page.reload()
+    expect(box).to_contain_text("Everything is saved online", timeout=15000)
+    other = world.device("ann", sign_in=False)
+    assert other.problems == []
+    assert [p for p in page.problems if "401" not in p and "429" not in p] == []

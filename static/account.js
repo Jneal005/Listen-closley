@@ -1,8 +1,10 @@
 // The account part of Settings, and the round button at the top.
 import { $, el, icon, button, toast } from "./ui.js";
 import { me, begin, signOut, deleteAccount, syncNow } from "./sync.js";
+import { account } from "./api.js";
 
-let on = false; // does the server offer accounts?
+let ways = []; // how the server lets people sign in: google, email
+const mail = { address: "", sent: false, busy: false, problem: "" };
 const said = (e) => (e instanceof TypeError || e.name === "TimeoutError" ? "Couldn't reach the server. Check your connection." : e.message);
 
 function googleLogo() {
@@ -17,21 +19,55 @@ function googleLogo() {
   return svg;
 }
 const signIn = () => el("a", { href: "/api/account/google", className: "google" }, googleLogo(), "Sign in with Google");
+// First the address, then the code from the email. There's no password.
+function emailForm(draw) {
+  const act = (job) => async (e) => {
+    e?.preventDefault();
+    if (mail.busy) return;
+    const typed = $("account").querySelector("#mailfield").value.trim();
+    Object.assign(mail, { busy: true, problem: "" }); draw();
+    try { await job(typed); } catch (err) {
+      mail.problem = said(err);
+      if (err.code === "old_code") mail.sent = false;
+    }
+    mail.busy = false; draw(true);
+  };
+  const send = act(async (typed) => { if (!mail.sent) mail.address = typed; await account.sendCode(mail.address); mail.sent = true; });
+  const check = act(async (typed) => {
+    await account.checkCode(typed.replace(/\D/g, ""));
+    Object.assign(mail, { address: "", sent: false });
+    await begin(true);
+    if (me.id) toast("You're signed in.");
+  });
+  const field = mail.sent
+    ? el("input", { id: "mailfield", inputMode: "numeric", autocomplete: "one-time-code", maxLength: 12, required: true, placeholder: "6 digits" })
+    : el("input", { id: "mailfield", type: "email", autocomplete: "email", maxLength: 254, required: true, placeholder: "you@example.com", value: mail.address });
+  const go = el("button", { className: "solid", disabled: mail.busy }, mail.busy ? "One moment…" : mail.sent ? "Sign in" : "Email me a code");
+  return el("form", { className: "mailform", on: { submit: mail.sent ? check : send } },
+    el("label", { htmlFor: "mailfield" }, mail.sent ? `Type the code we sent to ${mail.address}` : "Sign in with your email"), el("div", { className: "mailrow" }, field, go),
+    mail.problem && el("p", { role: "alert" }, mail.problem),
+    mail.sent && el("p", { className: "soft small" }, "Not there? Look in your spam folder."),
+    mail.sent && el("div", { className: "playbuttons" }, button("Send a new code", send, "quiet"), button("Use another address", () => { Object.assign(mail, { sent: false, problem: "" }); draw(true); }, "quiet")));
+}
 const ago = (at) => { const m = Math.round((Date.now() - at) / 60000); return m < 1 ? "just now" : m === 1 ? "a minute ago" : m < 60 ? `${m} minutes ago` : "over an hour ago"; };
 
 let ask = ""; // a question waiting for an answer: "leave" or "delete"
 export function accountPanel() {
-  if (!on) return null;
+  if (!ways.length) return null;
   const box = el("div", { className: "panel", id: "account" });
-  const draw = () => {
-    if (me.state === "out" || me.state === "again") return box.replaceChildren(el("h3", {}, "Your account"),
+  const fill = (...parts) => box.replaceChildren(...parts.filter(Boolean));
+  const draw = (focus = false) => {
+    if (focus === true) queueMicrotask(() => box.querySelector("#mailfield")?.focus());
+    if (me.state === "out" || me.state === "again") return fill(el("h3", {}, "Your account"),
       el("p", {}, me.state === "again" ? "You've been signed out. Sign in again, and this browser catches up with your account." : "Sign in to have your library, playlists, likes, history and lyrics on both your phone and computer. What's in this browser now comes along."),
-      signIn(), el("p", { className: "soft small" }, "Listen works without an account too. It keeps your first name and an account number from Google, and never sees your password. ", el("a", { href: "/privacy.html" }, "Privacy")));
-    if (me.state === "away") return box.replaceChildren(el("h3", {}, "Your account"), el("p", {}, me.problem), button("Try again", () => begin()));
+      ways.includes("google") && signIn(), ways.includes("email") && emailForm(draw),
+      ways.length > 1 && el("p", { className: "soft small" }, "Use the same way each time. Google and email open separate accounts."),
+      el("p", { className: "soft small" }, "Listen works without an account too. It never asks for a password. ", el("a", { href: "/privacy.html" }, "Privacy")));
+    if (me.state === "away") return fill(el("h3", {}, "Your account"), el("p", {}, me.problem), button("Try again", () => begin()));
     const status = me.state === "busy" ? "Saving…" : me.problem || `Everything is saved online. Checked ${ago(me.at)}.`;
     const run = (job, then) => async () => { try { await job(); then?.(); } catch (e) { toast(said(e)); } };
     const leave = (anyway) => run(async () => { if (!(await signOut(anyway))) { ask = "leave"; draw(); } else { ask = ""; toast("You're signed out. Your music is safe in your account."); } });
-    box.replaceChildren(el("h3", {}, me.name ? `Hi, ${me.name}` : "You're signed in"), el("p", { role: "status" }, status),
+    fill(el("h3", {}, me.name ? `Hi, ${me.name}` : "You're signed in"), me.email && el("p", { className: "soft" }, me.email), el("p", { role: "status" }, status),
       ask === "leave" ? el("div", {}, el("p", {}, "Your latest changes aren't saved online yet. If you sign out now, they're lost."), el("div", { className: "playbuttons" }, button("Stay signed in", () => { ask = ""; syncNow(); draw(); }), button("Sign out anyway", leave(true), "outline")))
       : ask === "delete" ? el("div", {}, el("p", {}, "This deletes your account and everything saved in it online, for good. What's in this browser stays here."), el("div", { className: "playbuttons" }, button("Keep my account", () => { ask = ""; draw(); }), button("Delete my account", run(async () => { ask = ""; await deleteAccount(); }, () => toast("Your account is deleted.")), "outline")))
       : el("div", { className: "playbuttons" }, button("Save now", () => syncNow(), "outline"), button("Sign out", leave(false), "outline"), button("Delete account", () => { ask = "delete"; draw(); }, "quiet")),
@@ -43,7 +79,7 @@ export function accountPanel() {
 }
 function drawButton() {
   const b = $("person"), inside = ["in", "busy"].includes(me.state);
-  b.hidden = !on;
+  b.hidden = !ways.length;
   b.replaceChildren(inside && me.name ? el("span", {}, [...me.name][0].toUpperCase()) : icon("person"));
   b.classList.toggle("in", inside);
   b.setAttribute("aria-label", inside ? "Your account" : "Sign in");
@@ -52,9 +88,9 @@ addEventListener("accountchange", () => { drawButton(); $("account")?.redraw(); 
 
 /** After the server says what it offers. `came` is how the person got back from Google, if they did. */
 export async function startAccount(offered, came) {
-  on = offered;
+  ways = offered;
   drawButton();
-  if (!on) return;
+  if (!ways.length) return;
   if (came === "notsignedin") toast("You weren't signed in. Try again.");
   await begin(came === "signedin");
   if (came === "signedin" && me.id) toast(me.name ? `Welcome, ${me.name}.` : "You're signed in.");
