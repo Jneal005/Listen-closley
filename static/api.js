@@ -12,6 +12,14 @@ async function get(path, params) {
   if (!res.ok) throw new Error(body.error?.message ?? "Something went wrong on the server. Try again.");
   return body;
 }
+// Accounts. The extra header is something other websites can't send.
+async function mine(path, method = "GET", body) {
+  const res = await fetch(`/api/account${path}`, { method, headers: { "X-Listen": "1", ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  const got = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(got.error?.message ?? "Something went wrong on the server. Try again."), { code: got.error?.code });
+  return got;
+}
+export const account = { who: () => mine(""), signOut: () => mine("/signout", "POST"), remove: () => mine("", "DELETE"), sync: (cursor, changes) => mine("/sync", "POST", { cursor, changes }) };
 export const loadConfig = () => get("/api/config");
 export const songDetails = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const songCover = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200), brief: true });

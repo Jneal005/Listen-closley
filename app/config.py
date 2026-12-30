@@ -23,7 +23,15 @@ class Settings:
     daily_limit: int = 100
     artwork_lookup: bool = True
     passcode: str = ""
+    database_url: str = ""
+    google_id: str = ""
+    google_secret: str = ""
+    site: str = ""
     data_dir: Path = ROOT / "data"
+
+    @property
+    def accounts_ready(self) -> bool:
+        return bool(self.database_url and self.google_id and self.google_secret)
 
     @property
     def acr_ready(self) -> bool:
@@ -49,6 +57,10 @@ def load_settings() -> Settings:
         daily_limit=int(get("DAILY_LOOKUP_LIMIT") or 100),
         artwork_lookup=get("ARTWORK_LOOKUP", "on").lower() not in ("off", "0", "false", "no"),
         passcode=get("APP_PASSCODE"),
+        database_url=get("DATABASE_URL"),
+        google_id=get("GOOGLE_CLIENT_ID"),
+        google_secret=get("GOOGLE_CLIENT_SECRET"),
+        site=get("SITE_URL").rstrip("/") or (f"https://{get('VERCEL_PROJECT_PRODUCTION_URL')}" if hosted and get("VERCEL_PROJECT_PRODUCTION_URL") else ""),
         # Vercel only allows writing to its temporary folder.
         data_dir=Path(get("DATA_DIR") or ("/tmp/listen" if hosted else ROOT / "data")),
     )

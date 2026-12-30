@@ -10,6 +10,7 @@ import { showMix } from "./mixes.js";
 import { showChat } from "./chat.js";
 import { showBring } from "./bring.js";
 import { watch } from "./fillin.js";
+import { startAccount } from "./account.js";
 import { showLyrics } from "./lyrics.js";
 import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent } from "./player.js";
@@ -325,11 +326,20 @@ addEventListener("keydown", (e) => {
 addEventListener("resize", draw);
 document.querySelector("[name=mode][value=listen]").checked = true;
 setState("idle");
+const came = location.hash.match(/^#settings-(signedin|notsignedin)$/)?.[1];
+if (came) history.replaceState(null, "", "#settings");
+addEventListener("syncedin", () => { // new things from another device: show them, unless someone is busy on the page
+  const { view } = document.body.dataset;
+  if (view === "listen") showLatest();
+  if (view === "library" && !document.querySelector("#view-library input:focus")) showLibrary($("view-library"), links);
+});
 go();
 try {
   config = await loadConfig();
   document.title = config.name;
   setFinder(config.youtube);
+  startAccount(!!config.accounts, came).then(() => { if (document.body.dataset.view === "settings" && !$("account")) showSettings($("view-settings")); });
+  if (document.body.dataset.view === "settings") showSettings($("view-settings"));
   mountLogo($("name"), config.name);
   if (state === "idle") setState("idle");
 } catch {

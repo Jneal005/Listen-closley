@@ -1,0 +1,239 @@
+"""Optional accounts: sign in with Google, and keep a person's library in step between devices.
+
+Off unless DATABASE_URL, GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set. No passwords are
+stored. Every query is limited to the user the session cookie belongs to; the browser never
+says whose data it wants."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import secrets
+import time
+from contextlib import asynccontextmanager
+from typing import Literal
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field, ValidationError
+
+log = logging.getLogger("uvicorn.error")
+AUTH, TOKEN = "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token"
+DAYS = 180
+MAX_BODY, MAX_ITEM, MAX_ITEMS, MAX_BYTES = 3_500_000, 3_000_000, 60_000, 25_000_000
+PLAYS = 10_000  # the newest plays are kept
+PAGE_ITEMS, PAGE_BYTES = 1000, 3_000_000
+Kind = Literal["song", "playlist", "rating", "play", "words", "video"]
+
+TABLES = """
+create table if not exists users (id bigint generated always as identity primary key, google_id text not null unique, name text not null default '',
+  rev bigint not null default 0, created timestamptz not null default now());
+create table if not exists sessions (token text primary key, user_id bigint not null references users(id) on delete cascade, expires timestamptz not null);
+create index if not exists sessions_user on sessions(user_id);
+create table if not exists items (user_id bigint not null references users(id) on delete cascade, kind text not null, key text not null,
+  value text, rev bigint not null, primary key (user_id, kind, key));
+create index if not exists items_rev on items(user_id, rev);
+"""
+
+
+class Change(BaseModel):
+    kind: Kind
+    key: str = Field(pattern=r"^[0-9a-z]{1,16}$")
+    value: dict | None  # None: deleted
+
+
+class Sync(BaseModel):
+    cursor: int = Field(ge=0)
+    changes: list[Change] = Field(default=[], max_length=1000)
+
+
+class Store:
+    def __init__(self, url: str):
+        self.url, self.ready = url, False
+
+    @asynccontextmanager
+    async def open(self):
+        """One connection and one transaction."""
+        import psycopg  # only needed with accounts on
+
+        async with await psycopg.AsyncConnection.connect(self.url, connect_timeout=10, prepare_threshold=None) as db:
+            if not self.ready:
+                await db.execute("select pg_advisory_xact_lock(7311)")  # two copies starting at once
+                await db.execute(TABLES)
+                await db.commit()
+                self.ready = True
+            yield db
+
+
+def hashed(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def claims_of(id_token: str) -> dict:
+    """Read straight from Google's own reply over https, so the signature needs no second check."""
+    body = id_token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+
+
+def router(url: str, client_id: str, client_secret: str, site: str, http: httpx.AsyncClient) -> APIRouter:
+    api, store = APIRouter(prefix="/api/account"), Store(url)
+
+    def fail(status: int, code: str, message: str) -> JSONResponse:
+        return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+
+    def home(request: Request) -> str:
+        """This site's address. Google only accepts the one registered there, so a made-up host gets nowhere."""
+        proxied = request.headers.get("x-forwarded-proto") == "https"
+        return site or (f"https://{request.headers.get('host', '')}" if proxied else str(request.base_url).rstrip("/"))
+
+    secure = lambda request: home(request).startswith("https://")
+    name = lambda request: "__Host-listen" if secure(request) else "listen"  # __Host-: only this exact site can set it
+
+    async def user(request: Request, db, lock: bool = False):
+        token = request.cookies.get(name(request))
+        if not token:
+            return None
+        row = await db.execute("select u.id, u.name, u.rev from sessions s join users u on u.id = s.user_id where s.token = %s and s.expires > now()"
+                               + (" for update of u" if lock else ""), (hashed(token),))
+        return await row.fetchone()
+
+    def foreign(request: Request) -> bool:
+        """Other websites can't send this header, or read our replies."""
+        return request.headers.get("x-listen") != "1" or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+
+    @api.get("/google")
+    async def start(request: Request):
+        state, nonce, proof = (secrets.token_urlsafe(32) for _ in range(3))
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(proof.encode()).digest()).decode().rstrip("=")
+        reply = RedirectResponse(f"{AUTH}?" + urlencode({
+            "client_id": client_id, "redirect_uri": f"{home(request)}/api/account/back", "response_type": "code", "scope": "openid profile",
+            "state": state, "nonce": nonce, "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "select_account"}), 302)
+        reply.set_cookie("listen-signin", f"{state}.{nonce}.{proof}", max_age=600, path="/api/account", httponly=True, secure=secure(request), samesite="lax")
+        return reply
+
+    @api.get("/back")
+    async def back(request: Request, code: str = "", state: str = ""):
+        def done(result: str) -> RedirectResponse:
+            reply = RedirectResponse(f"{home(request)}/#settings-{result}", 302)
+            reply.delete_cookie("listen-signin", path="/api/account")
+            return reply
+
+        kept = request.cookies.get("listen-signin", "").split(".")
+        if not code or len(kept) != 3 or not secrets.compare_digest(kept[0].encode(), state.encode()):
+            return done("notsignedin")
+        try:
+            r = await http.post(TOKEN, data={"code": code, "client_id": client_id, "client_secret": client_secret, "code_verifier": kept[2],
+                                             "redirect_uri": f"{home(request)}/api/account/back", "grant_type": "authorization_code"}, timeout=15)
+            r.raise_for_status()
+            who = claims_of(r.json()["id_token"])
+            if (who["aud"] != client_id or who["iss"] not in ("https://accounts.google.com", "accounts.google.com")
+                    or who["exp"] < time.time() - 60 or who.get("nonce") != kept[1] or not who["sub"]):
+                raise ValueError("unexpected claims")
+        except (httpx.HTTPError, KeyError, ValueError, IndexError, TypeError) as exc:
+            log.warning("sign-in failed: %s", type(exc).__name__)
+            return done("notsignedin")
+        token = secrets.token_urlsafe(32)
+        try:
+            async with store.open() as db:
+                await db.execute("delete from sessions where expires < now()")
+                row = await (await db.execute("insert into users (google_id, name) values (%s, %s) on conflict (google_id) do update set name = excluded.name returning id",
+                                              (str(who["sub"]), str(who.get("given_name") or who.get("name") or "")[:80]))).fetchone()
+                await db.execute("insert into sessions (token, user_id, expires) values (%s, %s, now() + make_interval(days => %s))", (hashed(token), row[0], DAYS))
+        except Exception as exc:
+            log.warning("accounts: %s", type(exc).__name__)
+            return done("notsignedin")
+        reply = done("signedin")
+        reply.set_cookie(name(request), token, max_age=DAYS * 86400, path="/", httponly=True, secure=secure(request), samesite="lax")
+        return reply
+
+    async def signed_in(request: Request, work, lock: bool = False):
+        if foreign(request):
+            return fail(403, "forbidden", "Not allowed.")
+        if not request.cookies.get(name(request)):
+            return fail(401, "signed_out", "You're signed out. Sign in again.")
+        try:
+            async with store.open() as db:
+                me = await user(request, db, lock)
+                if not me:
+                    return fail(401, "signed_out", "You're signed out. Sign in again.")
+                return await work(db, me)
+        except Exception as exc:  # no details to the browser, and no personal data in the log
+            log.warning("accounts: %s", type(exc).__name__)
+            return fail(503, "accounts_down", "Your account can't be reached right now. Your music is still in this browser.")
+
+    @api.get("")
+    async def who(request: Request):
+        async def work(_, me):
+            return {"id": str(me[0]), "name": me[1]}
+        return await signed_in(request, work)
+
+    @api.post("/signout")
+    async def sign_out(request: Request):
+        async def work(db, _):
+            await db.execute("delete from sessions where token = %s", (hashed(request.cookies[name(request)]),))
+        problem = await signed_in(request, work)
+        if problem is not None and problem.status_code != 401:
+            return problem
+        reply = JSONResponse({"ok": True})
+        reply.delete_cookie(name(request), path="/", secure=secure(request), httponly=True, samesite="lax")
+        return reply
+
+    @api.delete("")
+    async def delete(request: Request):
+        async def work(db, me):
+            await db.execute("delete from users where id = %s", (me[0],))  # sessions and items go with it
+            reply = JSONResponse({"ok": True})
+            reply.delete_cookie(name(request), path="/", secure=secure(request), httponly=True, samesite="lax")
+            return reply
+        return await signed_in(request, work)
+
+    @api.post("/sync")
+    async def sync(request: Request):
+        """Gives what changed since `cursor`. Changes are only taken from a browser that has seen
+        everything, so no device can overwrite something it doesn't know about."""
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_BODY:
+                return fail(413, "too_big", "That's too much at once.")
+        try:
+            asked = Sync.model_validate_json(bytes(body))
+        except ValidationError:
+            return fail(422, "bad_request", "That couldn't be read.")
+
+        async def work(db, me):
+            mine, _, rev = me
+            since = asked.cursor if asked.cursor <= rev else 0
+            rows = await db.execute("select kind, key, value, rev from items where user_id = %s and rev > %s order by rev limit %s", (mine, since, PAGE_ITEMS + 1))
+            news, size, more = [], 0, False
+            for kind, key, value, at in await rows.fetchall():
+                size += len(value or "")
+                if len(news) == PAGE_ITEMS or (news and size > PAGE_BYTES):
+                    more = True
+                    break
+                news.append({"kind": kind, "key": key, "value": json.loads(value) if value else None})
+                since = at
+            if news:
+                return {"news": news, "cursor": since, "more": more, "saved": False}
+            if not asked.changes:
+                return {"news": [], "cursor": rev, "more": False, "saved": True}
+            values = {(c.kind, c.key): None if c.value is None else json.dumps(c.value, ensure_ascii=False, separators=(",", ":")) for c in asked.changes}
+            if any(v and len(v.encode()) > MAX_ITEM for v in values.values()):
+                return fail(413, "too_big", "One playlist is too big to keep online.")
+            async with db.cursor() as cur:
+                await cur.executemany("insert into items (user_id, kind, key, value, rev) values (%s, %s, %s, %s, %s) on conflict (user_id, kind, key) do update set value = excluded.value, rev = excluded.rev",
+                                      [(mine, kind, key, value, rev + n) for n, ((kind, key), value) in enumerate(values.items(), 1)])
+            if any(kind == "play" for kind, _ in values):
+                await db.execute("delete from items where user_id = %s and kind = 'play' and rev <= (select rev from items where user_id = %s and kind = 'play' order by rev desc offset %s limit 1)", (mine, mine, PLAYS))
+            count, kept = await (await db.execute("select count(*), coalesce(sum(pg_column_size(value)), 0) from items where user_id = %s", (mine,))).fetchone()
+            if count > MAX_ITEMS or kept > MAX_BYTES:
+                await db.rollback()
+                return fail(413, "full", "Your account is full. Remove some playlists or history to save more.")
+            await db.execute("update users set rev = %s where id = %s", (rev + len(values), mine))
+            return {"news": [], "cursor": rev + len(values), "more": False, "saved": True}
+        return await signed_in(request, work, lock=True)
+
+    return api

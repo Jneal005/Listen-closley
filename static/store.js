@@ -1,6 +1,6 @@
 // Everything the app remembers, kept in this browser only. Audio is never stored.
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
-const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
+const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); dispatchEvent(new CustomEvent("stored", { detail: key })); return true; } catch { return false; } };
 
 // ---- songs ----
 const KEY = "found-songs";
@@ -133,9 +133,13 @@ function log() {
   return { songs: Object.fromEntries(old.map((e) => [songKey(e.song), e.song])), plays: old.map((e) => [e.at, songKey(e.song)]) };
 }
 function saveLog({ songs, plays }) {
+  const before = plays;
   for (let most = PLAYS; most > 20; most = Math.floor(Math.min(most, plays.length) / 2)) { // if the browser is full, the oldest go first
     const kept = plays.slice(0, most), used = new Set(kept.map(([, k]) => k));
-    if (write("history", { songs: Object.fromEntries(Object.entries(songs).filter(([k]) => used.has(k))), plays: kept })) break;
+    if (write("history", { songs: Object.fromEntries(Object.entries(songs).filter(([k]) => used.has(k))), plays: kept })) {
+      if (kept.length < before.length) dispatchEvent(new CustomEvent("trimmed", { detail: before.slice(kept.length) })); // dropped for room, not deleted by the person
+      break;
+    }
   }
   dispatchEvent(new Event("historychange"));
 }
@@ -161,6 +165,35 @@ export function addPlayed(song) {
   write("played-songs", [{ at: Date.now(), times: (old?.times ?? 0) + 1, song: { title, artist, artist_id, genre } }, ...played().filter((e) => !same(e.song, song))].slice(0, 100));
 }
 export const forgetPlayed = () => restorePlays([{ songs: {}, plays: [] }, []]);
+
+// ---- for accounts: everything that follows a person between devices, as separate items ----
+const playSong = ({ title, artist, album, art_url, artist_id, album_id, genre, instrumental }) => ({ title, artist, album, art_url, artist_id, album_id, genre, instrumental });
+export const synced = {
+  song: { read: () => all().map((e) => [songKey(e.song), e]), write: (items) => write(KEY, items.sort((a, b) => b.at - a.at).slice(0, LIMIT)) },
+  playlist: { read: () => playlists().map((p) => [String(p.id), p]), write: savePlaylists },
+  rating: { read: () => ratings().map((r) => [songKey(r.song), r]), write: (items) => write("ratings", items.sort((a, b) => b.at - a.at).slice(0, 1000)) },
+  play: {
+    read: () => { const { songs, plays } = log(); return plays.filter(([, k]) => songs[k]).map(([at, k]) => [`${at} ${k}`, { at, song: playSong(songs[k]) }]); },
+    write(items) {
+      const { songs } = log(), last = new Map();
+      items.sort((a, b) => b.at - a.at);
+      for (const { song } of items) songs[songKey(song)] ??= song;
+      saveLog({ songs, plays: items.map(({ at, song }) => [at, songKey(song)]) });
+      for (const { at, song } of items) { const k = songKey(song), e = last.get(k); if (e) e.times++; else if (last.size < 100) last.set(k, { at, times: 1, song }); }
+      return write("played-songs", [...last.values()]);
+    },
+  },
+  words: { read: () => Object.entries(read("words", {})).map(([k, w]) => [k, { key: k, ...w }]), write: (items) => write("words", Object.fromEntries(items.map(({ key, ...w }) => [key, w]))) },
+  video: { // only videos the person chose; the others are looked up again
+    read: () => Object.entries(read("videos", {})).filter(([, v]) => v.chosen).map(([k, v]) => [k, { key: k, ...v }]),
+    write: (items) => write("videos", { ...Object.fromEntries(Object.entries(read("videos", {})).filter(([, v]) => !v.chosen)), ...Object.fromEntries(items.map(({ key, ...v }) => [key, v])) }),
+  },
+};
+export const syncState = { get: () => read("sync", null), set: (v) => write("sync", v), forget: () => localStorage.removeItem("sync") };
+/** Takes a person's things out of this browser after they sign out. */
+export function clearAll() {
+  for (const k of [KEY, "playlists", "ratings", "history", "played-songs", "words", "videos", "searches", "sync"]) localStorage.removeItem(k);
+}
 
 // ---- settings ----
 const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "", playWith: "", autoplay: true, lyricStyle: "flow", smallPlayer: false };

@@ -38,6 +38,13 @@ Anyone with the address can use the app and its daily lookups. To limit that, ad
 The music folder matcher works only on your PC.
 The daily cap is approximate there, because Vercel may run several copies of the app, each with its own count.
 
+## Accounts (optional)
+
+People can sign in with Google so their library, playlists, likes, thumbs, history and lyrics follow them between devices. It's off until
+`DATABASE_URL` (Postgres, such as Neon's free plan), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. Register
+`https://YOUR-SITE/api/account/back` as the redirect address at Google. The tables are made on first use. No passwords or email addresses
+are stored (`app/accounts.py`, `static/sync.js`). To test, set `TEST_DATABASE_URL` to an empty Postgres database.
+
 ## Recognise your own music offline
 
     .venv\Scripts\python -m app.add_music "C:\path\to\music"

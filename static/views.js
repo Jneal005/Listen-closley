@@ -5,6 +5,7 @@ import { playButtons } from "./player.js";
 import { linkForm } from "./links.js";
 import { showSearchResults } from "./catalog.js";
 import { suggestBox } from "./suggest.js";
+import { accountPanel } from "./account.js";
 import * as store from "./store.js";
 import { topSongs } from "./api.js";
 
@@ -203,7 +204,7 @@ export function showSettings(root) {
     else toast(/iPhone|iPad/.test(navigator.userAgent) ? "In Safari, press Share, then Add to Home Screen." : "Open your browser's menu and choose Install or Add to Home screen.");
   };
   root.replaceChildren(el("h2", { className: "title" }, "Settings"),
-    el("div", { className: "panels" }, el("div", { className: "panel settings" },
+    el("div", { className: "panels" }, accountPanel(), el("div", { className: "panel settings" },
       select("Appearance", [["auto", "Same as device"], ["light", "Light"], ["dark", "Dark"]], s.theme, (v) => { store.set("theme", v); self.applyTheme(); }),
       select("Open songs in", [["spotify", "Spotify"], ["youtube", "YouTube"], ["apple_music", "Apple Music"]], s.service, (v) => store.set("service", v)),
       check("keepTrying", "Keep trying", "If there's no match, listen again, up to 3 times. Each try uses one song lookup."),
@@ -211,8 +212,8 @@ export function showSettings(root) {
     !installed && el("div", { className: "panel" }, el("h3", {}, "Put Listen on your home screen"), el("p", {}, "It opens full screen, like an app."), button("Install", install)),
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. The clip goes to a song service to be matched and isn't kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
-      el("p", {}, "Your library, playlists and settings stay in this browser, and so do song words you add and files you import. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),
-        el("p", {}, "Discover uses your library, playlists, recent searches, thumbs up and down, and the songs you've played. Those lists, and your history in the Library, also stay in this browser."),
+      el("p", {}, "Your library, playlists and settings stay in this browser, and so do song words you add and files you import. If you sign in, they're also saved in your account, so your other devices have them. Settings stay here. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),
+        el("p", {}, "Discover uses your library, playlists, recent searches, thumbs up and down, and the songs you've played. Those lists, and your history in the Library, also stay in this browser or your account."), el("p", {}, el("a", { href: "/privacy.html" }, "Read the full privacy page")),
         el("p", {}, "Full songs play in YouTube's or Apple Music's own player, and only if you choose them. They then see that you're playing, as on their own sites. YouTube's player falls under ",
           el("a", { href: "https://www.youtube.com/t/terms", target: "_blank", rel: "noopener noreferrer" }, "YouTube's terms"), " and ",
           el("a", { href: "https://policies.google.com/privacy", target: "_blank", rel: "noopener noreferrer" }, "Google's privacy policy"), "."),

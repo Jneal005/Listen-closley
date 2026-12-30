@@ -1,0 +1,167 @@
+"""Accounts in real browsers: two devices of one person, and someone else. Needs TEST_DATABASE_URL."""
+import json
+import socket
+import threading
+import time
+from types import SimpleNamespace
+from urllib.parse import urlencode
+
+import httpx
+import pytest
+import uvicorn
+from starlette.responses import RedirectResponse
+from starlette.routing import Route
+
+from app.config import Settings
+from app.main import create_app
+
+from .test_accounts import URL, Google
+from .test_browser import sync_api
+from .test_import import library, names
+
+pytestmark = [pytest.mark.browser, pytest.mark.skipif(not URL, reason="no TEST_DATABASE_URL")]
+expect = sync_api.expect
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    import os
+    import psycopg
+    google = Google()
+    reply = lambda r: google(r) if "googleapis" in str(r.url) else httpx.Response(200, json={"results": [], "feed": {"results": []}})
+    app = create_app(Settings(data_dir=tmp_path, database_url=URL, google_id="id", google_secret="s"), httpx.AsyncClient(transport=httpx.MockTransport(reply)))
+
+    def consent(request):  # Google's page, where the person picks their account
+        google.nonce = request.query_params["nonce"]
+        return RedirectResponse("/api/account/back?" + urlencode({"code": "c", "state": request.query_params["state"]}))
+    app.router.routes.insert(0, Route("/consent", consent))
+    monkeypatch.setattr("app.accounts.AUTH", "/consent")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    url = f"http://localhost:{port}"
+    with sync_api.sync_playwright() as p:
+        b = p.chromium.launch(executable_path=os.getenv("CHROME_PATH") or None)
+
+        def device(who, sign_in=True, **stored):
+            page = b.new_context().new_page()
+            page.problems = []
+            page.on("pageerror", lambda e: page.problems.append(str(e)))
+            page.who = lambda name: setattr(google, "who", name)
+            page.who(who)
+            page.goto(url)
+            for key, value in stored.items():
+                page.evaluate("([k, v]) => localStorage.setItem(k, v)", [key.replace("_", "-"), json.dumps(value)])
+            page.goto(url + "/#settings")
+            page.reload()
+            if sign_in:
+                enter(page)
+            return page
+        yield SimpleNamespace(device=device, url=url)
+        b.close()
+    server.should_exit = True
+    thread.join(5)
+    with psycopg.connect(URL, autocommit=True) as db:
+        db.execute("drop table if exists items, sessions, users")
+
+
+def enter(page):
+    page.get_by_role("link", name="Sign in with Google").click()
+    expect(page.locator("#account")).to_contain_text("Everything is saved online", timeout=15000)
+
+
+def save(page):
+    page.evaluate("location.hash = '#settings'")
+    page.get_by_role("button", name="Save now").click()
+    expect(page.locator("#account [role=status]")).to_contain_text("Everything is saved online")
+    page.wait_for_timeout(150)
+
+
+def entry(title, at, fav=False):
+    return {"id": title, "at": at, "mode": "saved", "song": {"title": title, "artist": "Ann"}, "fav": fav, "times": 1}
+
+
+edit = lambda page, js: page.evaluate("async () => { const store = await import('/store.js'); " + js + " }")
+
+
+def test_two_devices_and_a_stranger(world):
+    phone = world.device("ann", found_songs=[entry("Phone song", 5), entry("Both", 3)], words={"both\nann": {"text": "la la"}},
+                         playlists=[{"id": 1, "name": "Mine", "at": 1, "songs": [{"title": "Phone song", "artist": "Ann"}]}])
+    laptop = world.device("ann", found_songs=[entry("Laptop song", 9), entry("Both", 2, True)],
+                          history={"songs": {"both\nann": {"title": "Both", "artist": "Ann"}}, "plays": [[1700000000000, "both\nann"]]})
+    # What was in each browser came along, and a like on either one counts.
+    want = [["Laptop song", "Ann", False], ["Phone song", "Ann", False], ["Both", "Ann", True]]
+    assert library(laptop) == want and names(laptop) == {"Mine": ["Phone song"]}
+    save(phone)
+    assert library(phone) == want
+    assert edit(phone, "return store.history().map(e => [e.at, e.song.title]).concat(store.played().map(e => e.song.title))") == [[1700000000000, "Both"], "Both"]
+    assert edit(laptop, "return store.wordsFor({title: 'Both', artist: 'Ann'}).text") == "la la"
+    # Different changes on both at once both survive; a removal travels too.
+    edit(phone, "store.changePlaylist(1, p => p.songs.push({title: 'New', artist: 'Ann'})); store.remove({title: 'Laptop song', artist: 'Ann'})")
+    edit(laptop, "store.rate({title: 'Both', artist: 'Ann'}, 1); store.like({title: 'Phone song', artist: 'Ann'})")
+    save(phone); save(laptop); save(phone)
+    for d in (phone, laptop):
+        assert library(d) == [["Phone song", "Ann", True], ["Both", "Ann", True]] and names(d) == {"Mine": ["Phone song", "New"]}
+        assert edit(d, "return store.rating({title: 'Both', artist: 'Ann'})") == 1
+    # Changes save by themselves.
+    edit(phone, "store.makePlaylist('Later')")
+    phone.wait_for_timeout(5500)
+    laptop.reload()
+    laptop.wait_for_function("() => JSON.parse(localStorage.playlists).length === 2")
+    # Someone else, on their own device, sees none of it.
+    bob = world.device("bob")
+    expect(bob.locator("#account h3")).to_have_text("Hi, Bob")
+    assert library(bob) == [] and names(bob) == {}
+    assert phone.problems + laptop.problems + bob.problems == []
+
+
+def test_sharing_one_browser(world):
+    page = world.device("ann", found_songs=[entry("Ann's", 5)])
+    page.get_by_role("button", name="Sign out").click()
+    expect(page.get_by_role("link", name="Sign in with Google")).to_be_visible()
+    assert library(page) == []
+    page.who("bob")
+    enter(page)
+    assert library(page) == []
+    edit(page, "store.add({title: 'Bobs', artist: 'B'}, 'saved')")
+    # Bob is signed out by the server, and Ann signs in: Bob's songs don't end up with her.
+    page.context.clear_cookies()
+    page.reload()
+    expect(page.locator("#account")).to_contain_text("You've been signed out")
+    assert library(page) == [["Bobs", "B", False]]
+    page.who("ann")
+    enter(page)
+    assert library(page) == [["Ann's", "Ann", False]]
+    assert page.problems == []
+
+
+def test_offline_then_delete(world):
+    page = world.device("ann", found_songs=[entry("One", 5)])
+    page.context.set_offline(True)
+    edit(page, "store.add({title: 'Two', artist: 'Ann'}, 'saved')")
+    page.get_by_role("button", name="Sign out").click()
+    expect(page.locator("#account")).to_contain_text("aren't saved online yet")
+    page.get_by_role("button", name="Stay signed in").click()
+    expect(page.locator("#account [role=status]")).to_contain_text("offline")
+    page.context.set_offline(False)
+    save(page)
+    page.get_by_role("button", name="Delete account").click()
+    page.get_by_role("button", name="Delete my account").click()
+    expect(page.get_by_role("link", name="Sign in with Google")).to_be_visible()
+    assert len(library(page)) == 2  # still in this browser
+    again = world.device("ann")
+    assert library(again) == []
+    assert page.problems + again.problems == []
+
+
+def test_big_library(world):
+    many = [entry(f"Song number {i}", 10_000 - i) for i in range(6000)]
+    one = world.device("ann", found_songs=many)
+    two = world.device("ann")
+    assert len(library(two)) == 6000 and library(two)[0][0] == "Song number 0"
+    assert one.problems + two.problems == []

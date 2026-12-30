@@ -14,6 +14,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .accounts import router as accounts
 from .artwork import fill_missing, present
 from .catalog import Catalog, CatalogError
 from .audio import BadClip, is_silent, read_wav
@@ -64,6 +65,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         return {
             "name": s.app_name,
             "youtube": bool(youtube),
+            "accounts": s.accounts_ready,
             "locked": bool(s.passcode),
             "modes": {m: {"ready": bool(chains[m]), "seconds": SECONDS[m]} for m in ("listen", "hum")},
         }
@@ -220,6 +222,9 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             return public({"song": present(await song_from_video(http, catalog, video))})
         except YouTubeError as exc:
             return fail(503 if exc.code == "youtube_down" else 404, exc.code, exc.message)
+
+    if s.accounts_ready:
+        app.include_router(accounts(s.database_url, s.google_id, s.google_secret, s.site, http))
 
     @app.get("/")
     async def index():
