@@ -85,7 +85,6 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
   niches (`static/mixes.json`: Apple chart numbers or lists of artists). They change daily, use no YouTube lookups until played, and
   one button adds a whole one to your playlists.
 - **Playlists:** make them in the Library, or from the three dots next to any song. Edit, reorder, shuffle and queue songs.
-- **Now playing:** the song's picture sits inside the glass sphere, and the waves move to the music. Apple's preview is measured in the browser for its rhythm. YouTube's sound can't be read, so there the preview's rhythm (or a made-up beat) plays along, not exactly in time. YouTube's video stays visible at 204 pixels high, as its rules require at least 200 by 200.
 - **Instrumentals:** finds an existing version without vocals on YouTube and plays it. Uses one YouTube search. If there's none, it says so.
 - **Suggestions:** a box in Settings that anyone can use. They are stored in the accounts database without a name, limited per place and per day. Only a user with `owner` set to true in the `users` table sees the list.
 - **Lyrics:** shows the words of the song that's playing in one of five animations, in time with it. You add the words once per song (plain, a timed .lrc file, or a transcript copied from YouTube, times included)

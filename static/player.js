@@ -5,7 +5,6 @@
 import { $, el, icon, art, playArt, button, toast } from "./ui.js";
 import * as store from "./store.js";
 import { thumbs } from "./ratings.js";
-import { nowSphere } from "./nowsphere.js";
 import { videoIn } from "./links.js";
 import { instrumentalButton } from "./instrumental.js";
 import { instrumentals, lyricVideos, songDetails, youtubeVideos } from "./api.js";
@@ -268,7 +267,7 @@ export function mountPlayer() {
   $("player").replaceChildren(
     el("div", { id: "playerhead" }, el("h2", {}, "Now playing"), el("button", { type: "button", className: "shrink", on: { click: () => resize(true) } }, "Collapse", icon("down")),
       round("close", "Close the player", close, { className: "round shut" })),
-    nowSphere(), el("div", { id: "now" }), el("div", { id: "rest" }), el("div", { id: "stage" }));
+    el("div", { id: "stage" }), el("div", { id: "now" }), el("div", { id: "rest" }));
   // The page keeps clear of the player, whatever its height.
   const heights = new ResizeObserver((all) => all.forEach(({ target: t }) => document.body.style.setProperty(`--${t.id}`, `${t.offsetHeight}px`)));
   heights.observe($("player")); heights.observe($("nav"));
@@ -278,11 +277,6 @@ export function mountPlayer() {
     act("play", toggle); act("pause", pause);
   }
   for (const type of ["librarychange", "viewchange"]) addEventListener(type, () => { if (current()) drawNow(); });
-  // full or small: a laptop remembers it, a phone opens it with the list button
-  const wide = matchMedia("(min-width: 60rem)"), size = () => { const b = document.body, full = wide.matches ? !b.classList.contains("player-small") : b.classList.contains("player-open"), now = full ? "full" : "small"; if (b.dataset.player !== now) b.dataset.player = now; };
-  new MutationObserver(size).observe(document.body, { attributeFilter: ["class"] });
-  wide.addEventListener("change", size);
-  size();
   drawAll();
 }
 function drawAll() { drawNow(); drawRest(); dispatchEvent(new Event("playerchange")); }

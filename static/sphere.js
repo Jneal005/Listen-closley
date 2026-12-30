@@ -22,43 +22,24 @@ const orbit = (time) => {
   return ([x, y, z]) => { const y1 = y * cl - z * sl, z1 = y * sl + z * cl; return [x * ct + z1 * st, y1, z1 * ct - x * st]; };
 };
 
-const kept = new WeakMap(); // each sphere follows its own sound
+const eased = new Array(17).fill(0);
+let swell = 0;
 
-// The song's picture, standing inside the ball.
-function drawCover(g, { image, letter }, side, accent, ink) {
-  const h = side / 2, r = side * 0.09;
-  g.save();
-  g.beginPath(); g.moveTo(-h + r, -h);
-  for (const [x1, y1, x2, y2] of [[h, -h, h, h], [h, h, -h, h], [-h, h, -h, -h], [-h, -h, h, -h]]) g.arcTo(x1, y1, x2, y2, r);
-  g.closePath(); g.clip();
-  g.fillStyle = accent; g.fillRect(-h, -h, side, side);
-  if (image?.naturalWidth) {
-    const { naturalWidth: w, naturalHeight: t } = image, s = Math.min(w, t);
-    g.drawImage(image, (w - s) / 2, (t - s) / 2, s, s, -h, -h, side, side);
-  } else {
-    g.fillStyle = ink; g.font = "750 100px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.scale(side / 220, side / 220); g.fillText(letter, 0, 6);
-  }
-  g.restore();
-}
-
-/** cover: { image, letter } to show a picture inside. levels: loudness from 0 to 1, newest last. time: seconds of movement so far. */
-export function drawSphere(canvas, { mode, state, levels, time, ease, cover }) {
+/** levels: loudness from 0 to 1, newest last. time: seconds of movement so far. */
+export function drawSphere(canvas, { mode, state, levels, time, ease }) {
   const box = canvas.clientWidth;
   if (!box) return;
   const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(box * dpr), h = Math.round(canvas.clientHeight * dpr);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   const g = canvas.getContext("2d"), css = getComputedStyle(document.body), color = (name) => css.getPropertyValue(name).trim();
-  const mine = kept.get(canvas) ?? { eased: new Array(17).fill(0), swell: 0 }, { eased } = mine;
-  kept.set(canvas, mine);
   const live = state === "recording", busy = state === "sending" || state === "opening";
   levels.forEach((v, i) => { eased[i] += (v - eased[i]) * ease; });
-  const swell = (mine.swell += ((live ? levels.at(-1) : 0) - mine.swell) * ease);
+  swell += ((live ? levels.at(-1) : 0) - swell) * ease;
 
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, w, h);
   g.translate(w / 2, h / 2);
-  const unit = (canvas.parentElement.clientWidth * dpr) / 2, R = (cover ? 0.93 + 0.08 * swell : 0.94 + 0.06 * swell) + (live ? 0 : 0.012 * Math.sin(time * 1.4));
+  const unit = (canvas.parentElement.clientWidth * dpr) / 2, R = 0.94 + 0.06 * swell + (live ? 0 : 0.012 * Math.sin(time * 1.4));
   g.scale(unit, unit);
 
   // Sound leaves the front and travels round both sides to the back.
@@ -127,17 +108,14 @@ export function drawSphere(canvas, { mode, state, levels, time, ease, cover }) {
   g.restore();
   const spin = time * 0.22, c = Math.cos(spin), s = Math.sin(spin);
   g.fillStyle = accent;
-  const dots = (front) => { for (const [x, y, z] of DOTS) {
+  for (const [x, y, z] of DOTS) { // on both sides of the glass
     const p = project([x * c + z * s, y, z * c - x * s]), near = p.depth > 0;
-    if (cover && near !== front) continue;
-    g.globalAlpha = (near ? (cover ? 0.4 : 0.75) : 0.35) * (1 - Math.abs(p.depth)) ** 0.7;
+    g.globalAlpha = (near ? 0.75 : 0.35) * (1 - Math.abs(p.depth)) ** 0.7;
     g.beginPath(); g.arc((p.x / p.near) * R, (p.y / p.near) * R, 0.014 * (1 + 0.35 * p.depth), 0, TURN); g.fill();
-  } };
-  dots(false); // on both sides of the glass, and of the picture
+  }
   g.globalAlpha = 1;
-  if (cover) { drawCover(g, cover, 1.32 * R * (0.97 + 0.03 * swell), accent, color("--on")); g.fillStyle = accent; g.globalAlpha = 1; dots(true); g.globalAlpha = 1; }
-  if (!cover) wash(0.34, 0.5, 0, 0.75, [[0, "rgba(255,255,255,.3)"], [1, none]]);
-  wash(...(cover ? [-0.5, -0.68, 0, 0.26] : [-0.42, -0.56, 0, 0.34]), [[0, "rgba(255,255,255,.85)"], [0.35, "rgba(255,255,255,.3)"], [1, none]]);
+  wash(0.34, 0.5, 0, 0.75, [[0, "rgba(255,255,255,.3)"], [1, none]]);
+  wash(-0.42, -0.56, 0, 0.34, [[0, "rgba(255,255,255,.85)"], [0.35, "rgba(255,255,255,.3)"], [1, none]]);
   g.restore();
   g.strokeStyle = accent; g.lineWidth = 0.018; g.globalAlpha = 0.9;
   g.beginPath(); g.arc(0, 0, R - 0.009, 0, TURN); g.stroke();
