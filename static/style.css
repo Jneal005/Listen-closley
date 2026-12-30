@@ -356,7 +356,10 @@ main > section:not([hidden]) { animation: rise .55s cubic-bezier(.2, .8, .3, 1) 
 
 @media (min-width: 60rem) {
   body { --gutter: clamp(2rem, 3.5vw, 5rem); padding: 1.25rem var(--gutter) 2rem; }
-  header { min-height: 3.75rem; }
+  /* stays in place while the page scrolls under it */
+  header { position: sticky; top: 0; z-index: 2; min-height: 5rem; margin: -1.25rem calc(-1 * var(--gutter)) 0; padding: .6rem var(--gutter); border-bottom: 1px solid transparent; transition: background-color .3s, border-color .3s; }
+  .scrolled header { background: color-mix(in srgb, var(--ground) 88%, transparent); backdrop-filter: blur(14px); border-color: var(--line); }
+  html { scroll-padding-top: 6rem; }
   h1, body:not([data-view=listen]) h1 { font-size: 3rem; }
   nav { position: static; display: flex; gap: .25rem; margin-left: auto; background: none; border: 0; padding: 0; }
   nav a { display: flex; align-items: center; gap: .45rem; padding: .6rem 1rem; font-size: 1rem; }

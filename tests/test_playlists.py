@@ -648,3 +648,19 @@ def test_lyric_video(page):
     expect(page.locator("#toast")).to_have_text('No lyric video of "Two" was found.')
     assert page.evaluate("self.videos.at(-1)") == "usual-video"
     assert page.problems == []
+
+
+@pytest.mark.parametrize("phone", [False, True])
+def test_tabs_stay_in_reach(page, phone):
+    page = page(phone=phone, playlists=playlist(*[f"Song {i}" for i in range(40)]))
+    page.evaluate("location.hash = '#playlist-5'")
+    expect(page.locator(".tracklist li")).to_have_count(40)
+    page.evaluate("scrollTo(0, 1500)")
+    page.wait_for_function("() => scrollY > 1000")
+    tab = page.get_by_role("link", name="Charts")
+    box = tab.bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= page.viewport_size["height"]
+    tab.click(timeout=2000)  # nothing lies over it
+    expect(page.locator("#view-charts")).to_be_visible()
+    assert page.evaluate("scrollY") == 0
+    assert page.problems == []

@@ -85,6 +85,7 @@ function returnTo(y, until) {
   requestAnimationFrame(step);
 }
 history.scrollRestoration = "manual";
+addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > 8), { passive: true });
 addEventListener("popstate", go);
 
 function showLatest() {
