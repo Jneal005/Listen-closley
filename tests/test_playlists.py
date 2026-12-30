@@ -568,6 +568,7 @@ def test_instrumentals(page):
     expect(now).to_have_text("Two")  # the list goes on
 
     # None found: say so, and keep playing.
+    page.wait_for_function("() => self.videos.at(-1) === 'aaaaaaaaaaa' && fakeVideo.state === 1")
     count = page.evaluate("self.videos.length")
     press.click()
     expect(page.locator("#toast")).to_have_text('No instrumental of "Two" was found.')
@@ -617,4 +618,33 @@ def test_chat(page):
     expect(page.locator(".said.mine").first).to_be_visible()  # still there
     page.get_by_role("button", name="Clear chat").click()
     expect(page.locator(".said")).to_have_count(1)
+    assert page.problems == []
+
+
+def test_lyric_video(page):
+    page = page(finder=True, playlists=playlist("One", "Two"))
+    asked = []
+    def find(route):
+        asked.append(route.request.url)
+        route.fulfill(json={"ids": ["lyric-video"] if "title=One" in route.request.url else []})
+    page.route("**/api/lyric-video?*", find)
+    page.route("**/api/youtube?*", lambda r: r.fulfill(json={"ids": ["usual-video"]}))
+    page.evaluate("location.hash = '#playlist-5'")
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("() => self.videos?.at(-1) === 'usual-video'")
+    lyrics, now = page.locator("#player").get_by_role("button", name="Lyrics"), page.locator("#now b")
+    lyrics.click()
+    page.wait_for_function("() => self.videos.at(-1) === 'lyric-video'")
+    expect(lyrics).to_have_attribute("aria-pressed", "true")
+    lyrics.click()
+    page.wait_for_function("() => self.videos.at(-1) === 'usual-video'")
+    lyrics.click()  # remembered
+    page.wait_for_function("() => self.videos.at(-1) === 'lyric-video'")
+    assert len(asked) == 1
+    page.evaluate("fakeVideo.set(0)")
+    expect(now).to_have_text("Two")
+    expect(lyrics).to_have_attribute("aria-pressed", "false")
+    lyrics.click()
+    expect(page.locator("#toast")).to_have_text('No lyric video of "Two" was found.')
+    assert page.evaluate("self.videos.at(-1)") == "usual-video"
     assert page.problems == []

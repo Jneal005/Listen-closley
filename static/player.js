@@ -7,7 +7,7 @@ import * as store from "./store.js";
 import { thumbs } from "./ratings.js";
 import { videoIn } from "./links.js";
 import { instrumentalButton } from "./instrumental.js";
-import { instrumentals, songDetails, youtubeVideos } from "./api.js";
+import { instrumentals, lyricVideos, songDetails, youtubeVideos } from "./api.js";
 
 const WAYS = { preview: "Previews", youtube: "YouTube", apple: "Apple Music" };
 const NOTES = {
@@ -27,6 +27,23 @@ export const isCurrent = (song) => current()?.title === song.title && current()?
 export function setFinder(on) { finder = on; }
 export const isPlaying = () => playing;
 export const canFind = () => finder;
+
+/** Switches the song that's playing to its lyric video on YouTube, or back. */
+async function showLyrics() {
+  const song = current(), mine = turn;
+  if (song.lyrics) { song.lyrics = null; return play(at); }
+  const about = { title: `${song.title} lyric video`, artist: song.artist }; // remembered like any other video
+  let ids = store.videosFor(about);
+  try {
+    if (!ids.length) { toast(`Looking for a lyric video of "${song.title}"…`); ({ ids } = await lyricVideos(song)); }
+  } catch (e) { return toast(e.name === "TimeoutError" || e instanceof TypeError ? "Couldn't reach the server. Check your connection." : e.message); }
+  if (ids.length) store.saveVideos(about, ids);
+  if (turn !== mine || current() !== song) return; // another song is on by now
+  if (!ids.length) return toast(`No lyric video of "${song.title}" was found.`);
+  song.lyrics = ids;
+  document.body.classList.add("player-open"); // on phones, so the words are in view
+  play(at);
+}
 
 // ---- the list ----
 const copy = (songs) => songs.map((s) => ({ ...s }));
@@ -61,7 +78,7 @@ async function play(i) {
   audio.pause();
   playing = false;
   drawAll();
-  const how = song.instrumental ? "youtube" : way(); // only YouTube has these
+  const how = song.instrumental || song.lyrics ? "youtube" : way(); // only YouTube has these
   if (how !== "youtube") clearStage(); else video?.pauseVideo?.();
   if (how === "preview" ? !song.preview_url : how === "apple" && !song.links?.apple_music?.direct) {
     await fillIn(song);
@@ -140,7 +157,7 @@ const youtubeScript = () => (script ??= new Promise((done, fail) => {
 }));
 
 async function playYouTube(song, mine) {
-  let ids = store.videosFor(song), problem = "";
+  let ids = song.lyrics ?? store.videosFor(song), problem = "";
   if (!ids.length && finder) {
     try {
       ids = song.instrumental ? (await instrumentals({ ...song, title: song.title.replace(/ \(Instrumental\)$/, "") })).videos.map((v) => v.id) : (await youtubeVideos(song)).ids;
@@ -149,6 +166,7 @@ async function playYouTube(song, mine) {
   }
   // Without a full song, play the preview so the list keeps going. Links are only asked for when the server can't search.
   const instead = async (why) => {
+    if (song.lyrics) { song.lyrics = null; toast("The lyric video doesn't play here. Back to the song."); return play(at); }
     if (song.instrumental) return clearStage(), skip(song, why || "No instrumental was found."); // the preview has vocals
     if (!finder) return askForLink(song, why);
     clearStage();
@@ -275,7 +293,8 @@ function drawNow() {
         dispatchEvent(new Event("playerlike"));
       } } }, icon("heart"), liked ? "Liked" : "Like"),
       el("button", { type: "button", className: "outline", "aria-label": "Add to playlist", on: { click: () => dispatchEvent(new CustomEvent("addsong", { detail: { ...song } })) } }, icon("plus"), "Add to playlist"),
-      thumbs(song, { text: true }), instrumentalButton(song) || ""),
+      thumbs(song, { text: true }), instrumentalButton(song) || "",
+      finder && !song.instrumental && el("button", { type: "button", className: "outline", "aria-label": "Lyrics", "aria-pressed": String(!!song.lyrics), on: { click: showLyrics } }, icon("lyrics"), "Lyrics")),
     el("div", { className: "controls" },
       round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),

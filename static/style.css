@@ -258,7 +258,7 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 .keep .outline:hover { border-color: var(--ink); }
 .keep .icon { width: 1.3rem; height: 1.3rem; }
 .keep [aria-pressed=true] .icon { color: var(--coral); }
-.keep [aria-pressed=true] path { fill: currentColor; }
+.keep [aria-pressed=true]:not([aria-label=Lyrics]) path { fill: currentColor; }
 .rows .rate { width: 40px; }
 .player-open #now { flex-wrap: wrap; row-gap: .6rem; }
 .player-open .keep { display: flex; order: 1; flex-basis: 100%; padding-right: .5rem; }
@@ -287,7 +287,7 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 .nexthead h2 { flex: 1; font-size: 1.15rem; font-weight: 700; }
 .has-player { padding-bottom: calc(6.5rem + var(--player, 0px) + env(safe-area-inset-bottom)); }
 .has-player #toast { bottom: calc(5.25rem + var(--player, 0px) + env(safe-area-inset-bottom)); }
-.has-player.player-open #toast, .has-stage #toast { bottom: auto; top: 1rem; }
+.has-player.player-open #toast { bottom: calc(var(--nav, 4.75rem) + .75rem); } /* never over YouTube's video */
 .has-player.player-open { overflow: hidden; }
 .has-stage #sheet { margin-top: 1rem; max-height: calc(100dvh - var(--player) - 6.5rem); min-height: 12rem; }
 .has-stage #sheet::backdrop { background: none; }

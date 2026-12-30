@@ -61,6 +61,7 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
   one button adds a whole one to your playlists.
 - **Playlists:** make them in the Library, or from the three dots next to any song. Edit, reorder, shuffle and queue songs.
 - **Instrumentals:** finds an existing version without vocals on YouTube and plays it. Uses one YouTube search. If there's none, it says so.
+- **Lyrics:** switches the song to its lyric video in YouTube's player, and back. The app shows no lyrics itself, because that needs a license.
 - **Add by link:** paste a YouTube link in the Library, or in a playlist's search box, and the song is saved with its title, artist and
   cover. It then plays that exact video.
 - **Player:** on laptops it collapses into a small card and opens again. Like the song or add it to a playlist while it plays. An autoplay switch decides if the next song starts by itself. It plays any list with 30 second previews, full songs in YouTube's own player, or Apple Music's own player (full songs

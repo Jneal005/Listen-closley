@@ -94,6 +94,14 @@ class YouTube:
         plain = re.sub(r"\s*[(\[].*?[)\]]", "", title).strip() or title
         return await self._search(f"{artist} {plain} instrumental", choose)
 
+    async def lyrics(self, title: str, artist: str) -> list[str]:
+        """Videos of the song itself with its words on screen, best first. Empty if none says so."""
+        def choose(videos: list[dict]) -> list[str]:
+            ranked = [(lyric_rank(v["snippet"], title, artist), i) for i, v in enumerate(videos)]
+            return [videos[i]["id"]["videoId"] for _, i in sorted(r for r in ranked if r[0] is not None)][:4]
+        plain = re.sub(r"\s*[(\[].*?[)\]]", "", title).strip() or title
+        return await self._search(f"{artist} {plain} official lyric video", choose)
+
     async def _search(self, words: str, choose) -> list:
         about = words.casefold()
         hit = self.saved.get(about)
@@ -125,6 +133,18 @@ def rank(snippet: dict, title: str, artist: str) -> int:
     points = 0 if wanted in name else 6
     points += 0 if who and (who in channel or who.replace(" ", "") in channel.replace(" ", "")) else 2 if who in name else 5
     return points + sum(4 for w in UNWANTED if re.search(rf"\b{w}\b", name) and w not in words(title))
+
+
+def lyric_rank(snippet: dict, title: str, artist: str) -> int | None:
+    """Lower is better. None unless the name says it's this song with lyrics."""
+    name = words_in(snippet.get("title"))
+    wanted, who = words_in(re.sub(r"[(\[].*?[)\]]", "", title)) or words_in(title), words_in(re.split(r",|&|feat", artist)[0])
+    said = f" {name} {words_in(snippet.get('channelTitle'))} "
+    if not wanted or f" {wanted} " not in f" {name} " or not re.search(r"\blyrics?\b", name) or (who and f" {who} " not in said and who.replace(" ", "") not in said.replace(" ", "")):
+        return None
+    if re.search(r"\b(translation|translated|meaning|reaction|karaoke)\b", name):
+        return None
+    return rank(snippet, title, artist) + (0 if "official" in name else 2)
 
 
 def instrumental_rank(snippet: dict, title: str, artist: str) -> int | None:

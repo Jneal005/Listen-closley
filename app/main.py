@@ -208,6 +208,12 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             return {"videos": await youtube.instrumental(title, artist)}
         return await look_up(request, find)
 
+    @app.get("/api/lyric-video")
+    async def lyric_video(request: Request, title: str = Query(min_length=1, max_length=200), artist: str = Query("", max_length=200)):
+        async def find():
+            return {"ids": await youtube.lyrics(title, artist)}
+        return await look_up(request, find)
+
     @app.get("/api/youtube/song")
     async def pasted(video: str = Query(alias="id", pattern=r"^[\w-]{11}$")):
         try:

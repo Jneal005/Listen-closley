@@ -20,6 +20,7 @@ export const artistPage = (who) => get("/api/artist", who); // { id } or { name 
 export const albumPage = (id) => get("/api/album", { id });
 export const youtubeVideos = ({ title, artist }) => get("/api/youtube", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const instrumentals = ({ title, artist }) => get("/api/instrumental", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
+export const lyricVideos = ({ title, artist }) => get("/api/lyric-video", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const songFromVideo = (id) => get("/api/youtube/song", { id });
 let names = null;
 export const artistNames = () => (names ??= get("/names.json").catch((e) => { names = null; throw e; })); // about 2,500 well known artists, best known first

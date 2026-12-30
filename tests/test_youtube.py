@@ -107,3 +107,11 @@ def test_an_instrumental_is_only_one_that_says_so(start):
     c, _ = start(body={"items": [video("plain", "Ann Lee - Hey", "Ann Lee")]})
     assert c.get("/api/instrumental?title=Hey&artist=Ann Lee").json() == {"videos": []}
     assert c.get("/api/instrumental?title=Hey", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+
+
+def test_lyric_videos_are_of_the_song(start):
+    c, asked = start(body={"items": [
+        video("plain", "Ann Lee - Hey (Official Video)", "Ann Lee"), video("fan", "Ann Lee - Hey (Lyrics)", "7clouds"), video("cover", "Hey - Ann Lee (Cover) lyrics", "Bob"),
+        video("other", "Bob - Hey (Lyrics)", "Bob"), video("meaning", "Ann Lee Hey lyrics meaning", "Talk"), video("official", "Hey (Official Lyric Video)", "AnnLeeVEVO")]})
+    assert c.get("/api/lyric-video?title=Hey&artist=Ann Lee").json() == {"ids": ["official", "fan", "cover"]}
+    assert asked[0].url.params["q"] == "Ann Lee Hey official lyric video"
