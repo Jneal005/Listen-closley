@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import hmac
 import logging
@@ -26,6 +27,14 @@ from .recognizers import Mode, RecognizerError, build_chains
 log = logging.getLogger("uvicorn.error")
 MAX_BYTES = 4_000_000
 MIXES = {m["key"]: m for g in json.loads((ROOT / "static" / "mixes.json").read_text("utf-8"))["groups"] for m in g["mixes"]}
+def page_version() -> str:
+    """Changes whenever the page does, so an open app can tell that a newer one is online."""
+    digest = hashlib.sha256()
+    for path in sorted((ROOT / "static").iterdir()):
+        digest.update(path.name.encode() + path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
 SECONDS = {"listen": 10, "hum": 13}
 
 
@@ -33,6 +42,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     s = settings or load_settings()
     http = client or httpx.AsyncClient(timeout=20)
     chains = build_chains(s, http)
+    version = page_version()
     catalog = Catalog(http)
     youtube = YouTube(http, s.youtube_key) if s.youtube_key else None
     cap = DailyCap(s.data_dir / "usage.json", s.daily_limit)
@@ -64,6 +74,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def config():
         return {
             "name": s.app_name,
+            "version": version,
             "youtube": bool(youtube),
             "accounts": s.accounts_ready,
             "locked": bool(s.passcode),

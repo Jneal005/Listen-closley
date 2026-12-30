@@ -330,3 +330,27 @@ def test_humming_says_when_it_is_unsure(open_page):
     sync_api.expect(page.locator("#result").get_by_role("button", name="Try again")).to_be_visible()
     shot(page, "4b-unsure")
     assert page.problems == []
+
+
+def test_update_button(open_page):
+    page = open_page()
+    version = ["one"]
+    page.route("**/api/config", lambda r: r.fulfill(json={**r.fetch().json(), "version": version[0]}))
+    page.goto(page.url.split("#")[0] + "#settings")
+    page.reload()
+    box = page.locator("#updates")
+    box.get_by_role("button", name="Check for updates").click()
+    sync_api.expect(page.locator("#toast")).to_have_text("You have the latest version.")
+    page.evaluate("window.old = true; localStorage.setItem('kept', 'yes')")
+    version[0] = "two"
+    # Coming back after a while offers the new version, and changes nothing by itself.
+    page.evaluate("const now = Date.now; Date.now = () => now() + 6 * 60000; dispatchEvent(new Event('visibilitychange'))")
+    sync_api.expect(page.locator("#toast")).to_contain_text("A new version of Listen is ready.")
+    sync_api.expect(box.get_by_role("button", name="Update now")).to_be_visible()
+    assert page.evaluate("window.old") is True
+    shot(page, "20-update")
+    box.get_by_role("button", name="Update now").click()
+    sync_api.expect(page.locator("#toast")).to_have_text("Listen is updated.", timeout=15000)
+    assert page.evaluate("[window.old ?? null, localStorage.getItem('kept'), location.hash]") == [None, "yes", "#settings"]
+    sync_api.expect(box.get_by_role("button", name="Check for updates")).to_be_visible()
+    assert page.problems == []

@@ -1,4 +1,5 @@
 // Library, charts, search and settings.
+import { updatePanel } from "./update.js";
 import { el, arrive, button, icon, songRow, moreButton, albumGrid, undoable, toast, failed } from "./ui.js";
 import { playlistWall } from "./playlists.js";
 import { playButtons } from "./player.js";
@@ -204,7 +205,7 @@ export function showSettings(root) {
     else toast(/iPhone|iPad/.test(navigator.userAgent) ? "In Safari, press Share, then Add to Home Screen." : "Open your browser's menu and choose Install or Add to Home screen.");
   };
   root.replaceChildren(el("h2", { className: "title" }, "Settings"),
-    el("div", { className: "panels" }, accountPanel(), el("div", { className: "panel settings" },
+    el("div", { className: "panels" }, accountPanel(), updatePanel(), el("div", { className: "panel settings" },
       select("Appearance", [["auto", "Same as device"], ["light", "Light"], ["dark", "Dark"]], s.theme, (v) => { store.set("theme", v); self.applyTheme(); }),
       select("Open songs in", [["spotify", "Spotify"], ["youtube", "YouTube"], ["apple_music", "Apple Music"]], s.service, (v) => store.set("service", v)),
       check("keepTrying", "Keep trying", "If there's no match, listen again, up to 3 times. Each try uses one song lookup."),
