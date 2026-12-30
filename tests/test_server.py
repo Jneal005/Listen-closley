@@ -4,8 +4,8 @@ from .conftest import send
 from .test_services import AUDD_HIT
 
 
-def test_humming_off_without_a_key(make, clip):
-    c = make()
+def test_humming_can_be_switched_off(make, clip):
+    c = make(hum_services="none")
     assert c.get("/api/config").json()["modes"]["hum"]["ready"] is False
     r = send(c, clip("hummed"), "hum")
     assert r.status_code == 503 and r.json()["error"]["code"] == "not_set_up"

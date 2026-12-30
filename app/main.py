@@ -82,7 +82,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
                 return fail(401, "passcode", "That passcode isn't right.")
         chain = chains[mode]
         if not chain:
-            return fail(503, "not_set_up", "Humming needs an ACRCloud key in the server's .env file."
+            return fail(503, "not_set_up", "Humming is switched off on the server."
                         if mode == "hum" else "No song service is set up on the server.")
         body = bytearray()  # in memory only; gone when this request ends
         async for chunk in request.stream():

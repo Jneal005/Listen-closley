@@ -175,7 +175,7 @@ function setState(next) {
   const t = TEXT[mode], ready = config.modes[mode].ready;
   $("label").textContent = { idle: t.label, opening: "Starting…", recording: String(config.modes[mode].seconds), sending: t.busy }[next];
   $("hint").textContent =
-    !ready ? (mode === "hum" ? "Humming isn't switched on yet. It needs an ACRCloud key on the server." : "No song service is set up on the server.")
+    !ready ? (mode === "hum" ? "Humming is switched off on the server." : "No song service is set up on the server.")
     : next === "recording" ? "Listening. Press again to cancel."
     : next === "sending" ? "The microphone is off." : t.hint;
   $("listen-button").disabled = !ready || next === "sending";
@@ -285,9 +285,10 @@ function showGuesses(songs) {
       el("b", {}, song.title), el("span", { className: "score" }, song.score == null ? "" : `${song.score}%`),
       el("span", { className: "soft" }, [song.artist, song.year].filter(Boolean).join(", ")), el("span", { className: "meter" }, fill)));
   });
-  show(el("h2", {}, songs.length > 1 ? "Which one is it?" : "Is it this one?"),
-    el("p", { className: "soft" }, "These are guesses from your tune, best first. Pick one to open it."),
-    el("ol", { className: "guess" }, rows));
+  const unsure = songs[0].score != null && songs[0].score < 30;
+  show(el("h2", {}, unsure ? "Not sure about this one" : songs.length > 1 ? "Which one is it?" : "Is it this one?"),
+    el("p", { className: "soft" }, unsure ? `These are long shots. ${TIPS.hum} The chorus often works best.` : "These are guesses from your tune, best first. Pick one to open it."),
+    el("ol", { className: "guess" }, rows), unsure && button("Try again", start));
 }
 
 function showNothing(reason) {

@@ -317,3 +317,16 @@ def test_keep_trying(open_page):
     page.click("#listen-button")
     sync_api.expect(page.locator("#result h2")).to_have_text("No match", timeout=25000)
     assert len(calls) == 3
+
+
+def test_humming_says_when_it_is_unsure(open_page):
+    page = open_page("hummed")
+    songs = [{"title": f"Guess {n}", "artist": "Someone", "score": s, "links": {}} for n, s in enumerate((12, 5, 4))]
+    page.route("**/api/identify**", lambda r: r.fulfill(json={"status": "match", "mode": "hum", "source": "melody", "candidates": songs}))
+    page.get_by_role("radio", name="Humming").check()
+    page.click("#listen-button")
+    sync_api.expect(page.locator("#result h2")).to_have_text("Not sure about this one", timeout=25000)
+    sync_api.expect(page.locator(".guess li")).to_have_count(3)
+    sync_api.expect(page.locator("#result").get_by_role("button", name="Try again")).to_be_visible()
+    shot(page, "4b-unsure")
+    assert page.problems == []

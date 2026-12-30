@@ -23,10 +23,19 @@ Clips from the phone pass through Cloudflare on their way to your PC.
 | Mode | Service | Account |
 | --- | --- | --- |
 | Song playing | Your own music folder first, then AudD | None: AudD's public `test` token allows about 10 lookups a day |
-| Humming | ACRCloud | Needs one. Humming stays off until its three keys are in `.env` |
+| Humming | Listen's own tune matcher, about 14,000 mostly pop songs | None. ACRCloud goes first if its three keys are in `.env` |
 
 When you add ACRCloud, turn on both audio engines, "Recorded Audio" and third-party IDs in its project settings.
 Restart `start.bat` after changing `.env`.
+
+### How well humming works
+
+Measured on MTG-QBH (118 recordings of 17 people singing from memory, CC BY 4.0), using 13 seconds from each. When the song was in
+the collection (79 recordings), the right one came first 65% of the time and was in the top five 71% of the time. Across all 118,
+including songs the collection lacks, it came first 43% of the time. The confidence scores were set using the same recordings, so expect
+somewhat less in real use. Whistling and humming without words haven't been measured separately.
+
+`app/melodies.npz` may only be used non-commercially: see `app/melodies-LICENSE.md`. To rebuild it, see `app/build_melodies.py`.
 
 ## Put it on Vercel
 
@@ -53,7 +62,7 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 
 ## What's in the app
 
-- **Listen:** one big button. Finds a playing song, or guesses a hummed one once ACRCloud is set up.
+- **Listen:** one big button. Finds a playing song, or guesses a hummed, sung or whistled one.
 - **Song page:** cover, 30-second preview, album, year, genre, length, links to Spotify, YouTube and Apple Music, sharing, and more by the artist.
 - **Library:** every song you find, with favorites, search, sorting and a downloadable list.
 - **Discover:** suggestions from the songs you like, find and preview (a like counts most). They come from the same artists and
@@ -90,7 +99,7 @@ Details, previews, charts and search come from Apple's free catalogue, which nee
 ## Privacy
 
 The microphone is on only between pressing the button and the end of the countdown. The clip stays in memory,
-goes to the recognition service, and is dropped. If sending fails, the page holds the clip in memory until you send it
+is matched, and is dropped. Hummed clips are matched on the server itself; playing songs go to the recognition service. If sending fails, the page holds the clip in memory until you send it
 again, record again or close it. The library and settings live in your browser. Titles, artists and search words go to
 Apple's catalogue, but never audio.
 

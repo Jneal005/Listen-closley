@@ -63,7 +63,7 @@ def test_acrcloud_listen_uses_the_exact_match(make, net, clip):
 
 def test_acrcloud_signature(make, net, clip):
     net.replies["acr.example"] = {"status": {"code": 1001}}
-    assert send(make(**ACR), clip("hummed"), "hum").json()["status"] == "no_match"
+    assert send(make(hum_services="acrcloud", **ACR), clip("hummed"), "hum").json()["status"] == "no_match"
     text = net.sent[0].content.decode("latin-1")
     stamp = re.search(r'name="timestamp"\r\n\r\n(\d+)', text)[1]
     want = hmac.new(b"SECRET", f"POST\n/v1/identify\nKEY\naudio\n1\n{stamp}".encode(), hashlib.sha1).digest()

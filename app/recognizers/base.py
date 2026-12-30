@@ -22,6 +22,7 @@ class Candidate:
     artist_id: int | None = None  # Apple catalogue numbers, for artist and album pages
     album_id: int | None = None
     track: int | None = None
+    rough_name: bool = False  # the name lacks punctuation, so take Apple's spelling when found
     heard_at: str | None = None  # how far into the song the clip was, such as "01:23"
 
 

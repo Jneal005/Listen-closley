@@ -13,7 +13,7 @@ ITUNES = "https://itunes.apple.com/search"
 
 
 def _plain(text: str) -> str:
-    text = re.sub(r"[\(\[].*?[\)\]]| - .*$|\bfeat\..*$", " ", text.casefold())
+    text = re.sub(r"[\(\[].*?[\)\]]| - .*$|\bfeat\..*$", " ", re.sub(r"['\u2019]", "", text.casefold()))
     return " ".join(re.findall(r"\w+", text))
 
 
@@ -36,6 +36,9 @@ async def _fill(c: Candidate, client: httpx.AsyncClient) -> None:
     row = next((x for x in rows if same_song(c, x)), None)
     if not row:
         return
+    if c.rough_name:
+        c.title = re.sub(r"\s*[\(\[][^\)\]]*(remaster|version|mix|mono|stereo)[^\)\]]*[\)\]]| - .*$", "", row["trackName"], flags=re.I) or c.title
+        c.artist = row["artistName"]
     if not c.art_url and row.get("artworkUrl100"):
         c.art_url = row["artworkUrl100"].replace("100x100", "600x600")
     c.album = c.album or row.get("collectionName")
