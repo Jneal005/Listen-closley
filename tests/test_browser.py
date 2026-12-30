@@ -202,7 +202,7 @@ def test_getting_around(open_page, site):
     expect(page.locator("#view-album h2")).to_have_text("First")
 
     page.get_by_role("link", name="Search").click()
-    page.get_by_label("Song, artist or album").fill("ann")
+    page.get_by_label("Song, artist, album or YouTube link").fill("ann")
     page.get_by_role("button", name="Search").click()
     expect(page.locator("#view-search .rows li")).to_have_count(2)
     page.get_by_role("radio", name="Albums").check()

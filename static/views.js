@@ -5,7 +5,7 @@ import { addPanel } from "./install.js";
 import { el, arrive, button, icon, songRow, moreButton, albumGrid, undoable, toast, failed } from "./ui.js";
 import { playlistWall } from "./playlists.js";
 import { playButtons } from "./player.js";
-import { linkForm } from "./links.js";
+import { isLink, linkForm, showLink } from "./links.js";
 import { showSearchResults } from "./catalog.js";
 import { suggestBox } from "./suggest.js";
 import { accountPanel } from "./account.js";
@@ -171,10 +171,11 @@ const last = { q: "", kind: "songs" };
 export function showSearch(root, links, q) {
   if (q != null) last.q = q;
   const body = el("div", { "aria-live": "polite" });
-  const input = el("input", { type: "search", id: "search-words", placeholder: "Song, artist or album", "aria-label": "Song, artist or album", value: last.q, required: true, maxLength: 200 });
-  const go = () => { input.blur(); run(); if (last.q) store.addSearch(last.q); };
+  const input = el("input", { type: "search", id: "search-words", placeholder: "Song, artist, album or YouTube link", "aria-label": "Song, artist, album or YouTube link", value: last.q, required: true, maxLength: 500,
+    on: { paste: () => setTimeout(() => { if (isLink(input.value.trim())) go(); }) } }); // a pasted link needs no button
+  const go = () => { input.blur(); run(); if (last.q && !isLink(last.q)) store.addSearch(last.q); };
   const field = suggestBox(input, {
-    country: chartCountry(),
+    country: chartCountry(), skip: isLink,
     play: (song) => dispatchEvent(new CustomEvent("playfrom", { detail: { song, list: [song] } })),
     pick: (item) => {
       if (item.kind === "words") return go();
@@ -182,12 +183,12 @@ export function showSearch(root, links, q) {
       if (item.kind === "artist") links.openArtist({ id: item.id }); else links.openSong(item.song);
     },
   });
-  const run = () => { last.q = input.value.trim(); if (last.q) showSearchResults(body, last.q, last.kind, links); };
+  const run = () => { last.q = input.value.trim(); kinds.hidden = isLink(last.q); if (!last.q) return; if (isLink(last.q)) showLink(body, last.q, links); else { body.asked = null; showSearchResults(body, last.q, last.kind, links); } };
   const chip = (value, text) => el("label", {}, el("input", { type: "radio", name: "kind", value, checked: last.kind === value, on: { change: () => { last.kind = value; run(); } } }), el("span", {}, text));
+  const kinds = el("div", { className: "switch", role: "radiogroup", "aria-label": "Look for" }, chip("songs", "Songs"), chip("artists", "Artists"), chip("albums", "Albums"));
   root.replaceChildren(el("h2", { className: "title" }, "Search"),
-    el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); go(); } } }, field, el("button", { className: "solid" }, "Search"),
-      el("div", { className: "switch", role: "radiogroup", "aria-label": "Look for" }, chip("songs", "Songs"), chip("artists", "Artists"), chip("albums", "Albums"))), body);
-  if (last.q) run(); else body.append(el("p", { className: "soft" }, "Look up any song, artist or album by name. It doesn't use a song lookup."));
+    el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); go(); } } }, field, el("button", { className: "solid" }, "Search"), kinds), body);
+  if (last.q) run(); else body.append(el("p", { className: "soft" }, "Look up any song, artist or album by name, or paste a YouTube link to play that song or add it to your library."));
 }
 
 // ---- settings ----

@@ -289,6 +289,52 @@ def test_add_songs_by_link(page):
     assert page.problems == []
 
 
+def test_paste_a_link_in_search(page):
+    page = page(phone=True, playlists=playlist("One"), settings={"playWith": "preview"})
+    asked, pasted = [], {**song("Homemade", "Bob", preview=False)}
+    def answer(r):
+        asked.append(r.request.url)
+        if "id=abcdefghijk" in r.request.url: return r.fulfill(json={"song": pasted})
+        r.fulfill(status=404, json={"error": {"code": "youtube_missing", "message": "YouTube has no video at that link."}})
+    page.route("**/api/youtube/song?*", answer)
+    page.route("**/api/search?*", lambda r: r.fulfill(json={"songs": [song("Three")], "artists": [], "albums": []}))
+    page.evaluate("location.hash = '#search'")
+    view = page.locator("#view-search")
+    box, go = view.get_by_label("Song, artist, album or YouTube link"), view.get_by_role("button", name="Search")
+    for text, said in (("https://www.youtube.com/playlist?list=PL12345678901", "whole YouTube playlist"), ("https://youtu.be/zzzzzzzzzzz", "no video at that link")):
+        box.fill(text); go.click()
+        expect(view).to_contain_text(said)
+    page.problems.clear()  # the 404 above
+    # Pasting is enough, and the link isn't kept as a search.
+    box.fill("https://m.youtube.com/watch?v=abcdefghijk&t=3")
+    box.dispatch_event("paste")
+    card = view.locator(".fromlink")
+    expect(card.locator(".rows b")).to_have_text("Homemade")
+    expect(view.get_by_role("radio", name="Artists")).to_be_hidden()
+    page.wait_for_timeout(700)
+    if os.getenv("SHOTS"): page.screenshot(path=os.getenv("SHOTS") + "/60-link.png")
+    card.get_by_role("button", name="Add to library").click()
+    expect(page.locator("#toast")).to_contain_text('Added "Homemade" by Bob.')
+    expect(card.get_by_role("link", name="In your library")).to_be_visible()
+    page.get_by_role("button", name="Undo").click()
+    expect(card.get_by_role("button", name="Add to library")).to_be_visible()
+    card.get_by_role("button", name="Add to playlist").click()
+    page.locator("#sheet .item", has_text="Road trip").click()
+    assert saved(page)[0]["songs"][1]["title"] == "Homemade"
+    card.get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("() => self.videos?.at(-1) === 'abcdefghijk'")
+    count = len(asked)
+    page.get_by_role("link", name="Charts").click()
+    page.get_by_role("link", name="Search").click()
+    expect(card).to_be_visible()
+    assert len(asked) == count and not page.evaluate("localStorage.searches")
+    # Names still work as before.
+    box.fill("three"); go.click()
+    expect(view.locator(".rows b")).to_have_text("Three")
+    expect(view.get_by_role("radio", name="Artists")).to_be_attached()
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390 and page.problems == []
+
+
 def test_apple_music_player(page):
     page = page(playlists=playlist("One", "Three"))
     page.evaluate("location.hash = '#playlist-5'")
