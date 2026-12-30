@@ -142,6 +142,8 @@ export function position() {
   if ($("stage").querySelector("iframe")) return { how: "youtube", time: video?.getCurrentTime?.() ?? 0, length: video?.getDuration?.() ?? 0 };
   return { how: "preview", time: audio.currentTime, length: audio.duration || 0 };
 }
+/** The YouTube video that's on, or null. */
+export const videoId = () => video?.getVideoData?.()?.video_id || $("stage").querySelector("iframe")?.src.match(/\/embed\/([\w-]+)/)?.[1] || null;
 export function seek(seconds) { if (video?.seekTo) video.seekTo(seconds, true); else audio.currentTime = seconds; }
 export function restart() { seek(0); if (!playing) toggle(); }
 

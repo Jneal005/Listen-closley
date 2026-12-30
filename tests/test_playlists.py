@@ -674,6 +674,23 @@ def test_words_move_with_the_song(page):
     assert page.problems == []
 
 
+def test_youtube_transcript(page):
+    page = lyrics_of(page, words={"one\nann": {"text": "Old\nWords", "shift": {"youtube": 9}}})
+    page.get_by_role("button", name="Change words").click()
+    link = page.get_by_role("link", name="Open this video on YouTube")
+    assert link.get_attribute("href") == "https://www.youtube.com/watch?v=usual-video"
+    if os.getenv("SHOTS"): page.screenshot(path=os.getenv("SHOTS") + "/40-transcript.png", full_page=True)
+    box = page.get_by_label("Words of One")
+    box.fill("Transcript\nSearch in video\n0:00\n[Music]\n0:12\n12 seconds\n♪ First line ♪\n0:15\nsecond line\n1:02:03\nthe end\nEnglish (auto-generated)")
+    page.get_by_role("button", name="Show the words").click()
+    expect(page.locator(".words li")).to_have_text(["♪", "First line", "second line", "the end"])
+    at(page, 3, "♪"); at(page, 13, "First line"); at(page, 16, "second line"); at(page, 3724, "the end")  # the old lining up is gone
+    read = "t => import('/words.js').then((m) => { const r = m.readWords(t); return [r.lines.map((l) => l.text), r.times]; })"
+    assert page.evaluate(read, "0:05 One two\n0:1010 secondsThree\n1:00 99 red balloons") == [["One two", "Three", "99 red balloons"], [5, 10, 60]]
+    assert page.evaluate(read, "Wake at\n4:20 in the morning\nagain\nand again") == [["Wake at", "4:20 in the morning", "again", "and again"], None]
+    assert page.problems == []
+
+
 def test_words_follow_the_next_song_and_tapping_sets_the_time(page):
     page = lyrics_of(page, words={"one\nann": {"text": "[Verse]\nAlpha\n\nBeta\nGamma"}})
     expect(page.locator(".words li")).to_have_text(["Alpha", "Beta", "Gamma"])

@@ -1,6 +1,6 @@
 // The words of the song that's playing, moving in time with it.
 import { el, button, backButton, toast, undoable } from "./ui.js";
-import { current, isPlaying, position, restart, seek, lyricVideo, canFind } from "./player.js";
+import { current, isPlaying, position, restart, seek, lyricVideo, videoId, canFind } from "./player.js";
 import { findWords, readWords, guessTimes } from "./words.js";
 import * as store from "./store.js";
 
@@ -148,15 +148,28 @@ function askForWords(song, old) {
   root.replaceChildren(head(song), el("form", { className: "panel wordsform", on: { submit: (e) => {
     e.preventDefault();
     if (!readWords(field.value).lines.length) return toast("There are no words in there yet.");
-    if (!store.saveWords(song, { text: field.value, shift: old?.shift })) return toast("This browser has no room left for these words.");
+    // Lining up by hand only still holds if the lines start when they did before.
+    const same = old && JSON.stringify(old.times ?? readWords(old.text).times) === JSON.stringify(readWords(field.value).times);
+    if (!store.saveWords(song, { text: field.value, shift: same ? old.shift : undefined })) return toast("This browser has no room left for these words.");
     draw();
   } } },
     el("h3", {}, old ? "Change the words" : "Add the words once"),
-    el("p", {}, old ? "Times in square brackets say when a line starts." : "They're kept in this browser and move with the song every time you play it. Files with timed words (.lrc) work too."),
+    el("p", {}, old ? "Times in square brackets say when a line starts." : "They're kept in this browser and move with the song every time you play it. A YouTube transcript or a file with timed words (.lrc) keeps time by itself."),
     field, file,
     el("div", { className: "playbuttons" }, el("button", { className: "solid" }, "Show the words"), button("Choose a file", () => file.click(), "outline"),
       old && button("Cancel", () => draw(), "outline"),
       old && button("Remove words", () => { store.saveWords(song, null); draw(); undoable("Words removed.", () => { store.saveWords(song, old); if (visible()) draw(); }); }, "quiet")),
     el("p", { className: "web" }, el("a", { href: `https://genius.com/search?q=${encodeURIComponent(`${song.title} ${song.artist}`)}`, target: "_blank", rel: "noopener noreferrer" }, "Find the words on Genius"),
-      !old && canFind() && !song.instrumental && el("button", { type: "button", className: "textlink", on: { click: lyricVideo } }, song.lyrics ? "Back to the usual video" : "Play a lyric video instead"))));
+      !old && canFind() && !song.instrumental && el("button", { type: "button", className: "textlink", on: { click: lyricVideo } }, song.lyrics ? "Back to the usual video" : "Play a lyric video instead"))), transcriptSteps(song));
+}
+function transcriptSteps(song) {
+  const id = videoId(), link = id ? `https://www.youtube.com/watch?v=${id}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${song.title} ${song.artist}`)}`;
+  return el("section", { className: "panel wordsform" }, el("h3", {}, "Get the words from YouTube"),
+    el("ol", { className: "steps" }, [
+      [el("a", { href: link, target: "_blank", rel: "noopener noreferrer" }, id ? "Open this video on YouTube" : "Find the song on YouTube"), ", on a computer. YouTube's phone app may not let you copy."],
+      ["Under the video, press \"...more\", scroll down and press \"Show transcript\"."],
+      ["Drag over the lines from top to bottom to select them, then copy. Leave the times on."],
+      ["Paste them in the box above and press \"Show the words\". The words then follow the song, with no tapping."],
+    ].map((parts) => el("li", {}, el("span", {}, ...parts)))),
+    el("p", { className: "soft small" }, "Not every video has a transcript, and YouTube's automatic ones can mishear words. You can correct them with \"Change words\". The times fit that video, so another version may need lining up: press the line you hear."));
 }

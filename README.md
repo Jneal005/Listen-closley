@@ -86,7 +86,7 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
   one button adds a whole one to your playlists.
 - **Playlists:** make them in the Library, or from the three dots next to any song. Edit, reorder, shuffle and queue songs.
 - **Instrumentals:** finds an existing version without vocals on YouTube and plays it. Uses one YouTube search. If there's none, it says so.
-- **Lyrics:** shows the words of the song that's playing in one of five animations, in time with it. You add the words once per song (plain, or a timed .lrc file)
+- **Lyrics:** shows the words of the song that's playing in one of five animations, in time with it. You add the words once per song (plain, a timed .lrc file, or a transcript copied from YouTube, times included)
   and they stay in your browser. Timing starts as a guess; press the line you hear to line it up, or tap along. Showing lyrics automatically needs a license,
   so a licensed service would go in `static/words.js`. A song without words can switch to its lyric video on YouTube.
 - **Import:** the Library has a page with the steps for getting your data from Spotify or Apple Music. It reads their download (the zip as it is), an iTunes or
