@@ -29,7 +29,7 @@ export const isPlaying = () => playing;
 export const canFind = () => finder;
 
 /** Switches the song that's playing to its lyric video on YouTube, or back. */
-async function showLyrics() {
+export async function lyricVideo() {
   const song = current(), mine = turn;
   if (song.lyrics) { song.lyrics = null; return play(at); }
   const about = { title: `${song.title} lyric video`, artist: song.artist }; // remembered like any other video
@@ -135,6 +135,15 @@ function close() {
   document.body.classList.remove("player-open");
   drawAll();
 }
+
+/** Where the song is: { how, time, length } in seconds. Apple Music's player doesn't say. */
+export function position() {
+  if ($("stage").querySelector(".applemusic")) return { how: "apple", time: null, length: 0 };
+  if ($("stage").querySelector("iframe")) return { how: "youtube", time: video?.getCurrentTime?.() ?? 0, length: video?.getDuration?.() ?? 0 };
+  return { how: "preview", time: audio.currentTime, length: audio.duration || 0 };
+}
+export function seek(seconds) { if (video?.seekTo) video.seekTo(seconds, true); else audio.currentTime = seconds; }
+export function restart() { seek(0); if (!playing) toggle(); }
 
 // ---- previews ----
 function playPreview(song, mine) {
@@ -264,7 +273,7 @@ export function mountPlayer() {
     act("nexttrack", next); act("previoustrack", previous);
     act("play", toggle); act("pause", pause);
   }
-  addEventListener("librarychange", () => { if (current()) drawNow(); });
+  for (const type of ["librarychange", "viewchange"]) addEventListener(type, () => { if (current()) drawNow(); });
   drawAll();
 }
 function drawAll() { drawNow(); drawRest(); dispatchEvent(new Event("playerchange")); }
@@ -294,7 +303,7 @@ function drawNow() {
       } } }, icon("heart"), liked ? "Liked" : "Like"),
       el("button", { type: "button", className: "outline", "aria-label": "Add to playlist", on: { click: () => dispatchEvent(new CustomEvent("addsong", { detail: { ...song } })) } }, icon("plus"), "Add to playlist"),
       thumbs(song, { text: true }), instrumentalButton(song) || "",
-      finder && !song.instrumental && el("button", { type: "button", className: "outline", "aria-label": "Lyrics", "aria-pressed": String(!!song.lyrics), on: { click: showLyrics } }, icon("lyrics"), "Lyrics")),
+      el("button", { type: "button", className: "outline", "aria-label": "Lyrics", "aria-pressed": String(document.body.dataset.view === "lyrics"), on: { click: () => dispatchEvent(new Event("openlyrics")) } }, icon("lyrics"), "Lyrics")),
     el("div", { className: "controls" },
       round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),

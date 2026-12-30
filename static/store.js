@@ -68,6 +68,15 @@ export function saveVideos(song, ids, chosen = false) {
   write("videos", { ...Object.fromEntries(fresh), [songKey(song)]: { ids, at: Date.now(), chosen } });
 }
 
+// ---- words someone added to a song ----
+const bare = (song) => songKey({ ...song, title: song.title.replace(/ \(Instrumental\)$/, "") }); // the instrumental has the same words
+export const wordsFor = (song) => read("words", {})[bare(song)] ?? null;
+export function saveWords(song, words) {
+  const all = read("words", {});
+  if (words) all[bare(song)] = { text: words.text, times: words.times, shift: words.shift }; else delete all[bare(song)];
+  return write("words", all);
+}
+
 // ---- history: every play with its time. Songs are kept once, however often they're played. ----
 const PLAYS = 5000;
 function log() {
@@ -107,6 +116,6 @@ export function addPlayed(song) {
 export const forgetPlayed = () => restorePlays([{ songs: {}, plays: [] }, []]);
 
 // ---- settings ----
-const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "", playWith: "", autoplay: true, smallPlayer: false };
+const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "", playWith: "", autoplay: true, lyricStyle: "flow", smallPlayer: false };
 export const settings = { ...DEFAULTS, ...read("settings", {}) };
 export function set(key, value) { settings[key] = value; write("settings", settings); }

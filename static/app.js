@@ -8,6 +8,7 @@ import { showSong, stopPreview, key } from "./song.js";
 import { showLibrary, showCharts, showSearch, showSettings, chartCountry } from "./views.js";
 import { showMix } from "./mixes.js";
 import { showChat } from "./chat.js";
+import { showLyrics } from "./lyrics.js";
 import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent } from "./player.js";
 import { showPlaylist, songMenu, addToPlaylist } from "./playlists.js";
@@ -52,11 +53,11 @@ function visit(hash, data) {
 function go() {
   const here = history.state ?? {}, [, name, id] = location.hash.match(/^#([a-z]+)(?:-([\w-]+))?$/) ?? [];
   const who = id ? { id } : here.artist;
-  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist") && id) || (name === "mix" && (id || here.mix)) ? name : "listen";
+  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist") && id) || name === "lyrics" || (name === "mix" && (id || here.mix)) ? name : "listen";
   stopPreview();
   arrive();
   document.body.dataset.view = view;
-  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix"]) $(`view-${part}`).hidden = part !== view;
+  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "lyrics"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   const root = $(`view-${view}`), back = here.inside ? links.back : () => { location.hash = "#listen"; };
   if (view === "listen") { showLatest(); showPopular(); draw(); }
@@ -66,6 +67,8 @@ function go() {
   if (view === "search") showSearch(root, links, here.q);
   if (view === "chat") showChat(root, links, chartCountry());
   if (view === "settings") showSettings(root);
+  if (view === "lyrics") showLyrics(root, { back });
+  dispatchEvent(new Event("viewchange"));
   if (view === "artist") showArtist(root, who, { ...links, back });
   if (view === "album") showAlbum(root, id, { ...links, back });
   if (view === "playlist") showPlaylist(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#library"; } });
@@ -123,6 +126,10 @@ addEventListener("playerlike", () => { // the page behind shows the same heart
   if (view === "library") showLibrary($("view-library"), links); else if (view === "song") $("view-song").redraw?.();
 });
 addEventListener("opensong", (e) => { document.body.classList.remove("player-open"); openSong(e.detail); });
+addEventListener("openlyrics", () => {
+  document.body.classList.remove("player-open");
+  if (document.body.dataset.view === "lyrics") (history.state?.inside ? links.back : () => { location.hash = "#listen"; })(); else visit("#lyrics", {});
+});
 addEventListener("playerstart", stopPreview); // one sound at a time
 addEventListener("previewstart", pause);
 const redraw = () => { if (document.body.dataset.view === "playlist") $("view-playlist").redraw?.(); };

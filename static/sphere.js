@@ -1,9 +1,8 @@
-// The listen button: a turning glass ball with sound revolving round every side of it.
+// The listen button: a turning glass ball with a ring of sound waves revolving round it.
 // Everything is a point in 3D, tilted towards the viewer and projected onto a flat
 // canvas. What is behind the ball is drawn first and shows through the glass.
-// Playing songs show as a ring of bars and tight ripples; humming shows as long flowing lines.
 const TILT = 0.3, EYE = 7, SIN = Math.sin(TILT), COS = Math.cos(TILT);
-const BARS = 60, STEPS = 200, TURN = Math.PI * 2;
+const BARS = 60, TURN = Math.PI * 2;
 
 // Dots spread evenly over the ball, so you can see it turn.
 const DOTS = Array.from({ length: 260 }, (_, i) => {
@@ -16,12 +15,12 @@ function project([x, y, z]) {
   return { x: x * near, y: (z * SIN - y * COS) * near, depth, near };
 }
 
-// Each ring lies in its own plane: leaning by `lean`, facing `face`, and swinging round at `speed`.
-const orbit = (lean, face, speed) => (time) => {
-  const cl = Math.cos(lean), sl = Math.sin(lean), turn = face + time * speed, ct = Math.cos(turn), st = Math.sin(turn);
+// The ring of bars leans a little and swings round.
+const LEAN = 0.12, SPEED = 0.2;
+const orbit = (time) => {
+  const cl = Math.cos(LEAN), sl = Math.sin(LEAN), ct = Math.cos(time * SPEED), st = Math.sin(time * SPEED);
   return ([x, y, z]) => { const y1 = y * cl - z * sl, z1 = y * sl + z * cl; return [x * ct + z1 * st, y1, z1 * ct - x * st]; };
 };
-const ORBITS = [orbit(0.12, 0, 0.2), orbit(1.12, 0.6, 0.26), orbit(-1.12, 1.7, 0.23), orbit(1.5, 2.6, -0.2)];
 
 const eased = new Array(17).fill(0);
 let swell = 0;
@@ -51,41 +50,26 @@ export function drawSphere(canvas, { mode, state, levels, time, ease }) {
       const at = (1 - away) * (eased.length - 1), i = Math.floor(at);
       return 0.06 + 0.94 * (eased[i] + ((eased[i + 1] ?? eased[i]) - eased[i]) * (at - i));
     }
-    if (mode === "hum") return 0.42 + 0.14 * Math.sin(angle * 2 + time * 0.6);
+    if (mode === "hum") return 0.3 + 0.24 * Math.sin(angle * 4 - time * 0.9);
     return 0.2 + 0.5 * (Math.sin(angle * 3 + time * 0.7) * Math.cos(angle * 5 - time * 0.45)) ** 2;
   };
 
   const strokes = [];
-  const line = (from, to, width, strength, cap = "round") => {
+  const line = (from, to, width, strength) => {
     const a = project(from), b = project(to), depth = (a.depth + b.depth) / 2;
     // Waves thin out where they pass in front of the words.
     const words = depth > 0 ? Math.min(1, Math.max(0.1, (((a.x + b.x) / 1.7) ** 2 + ((a.y + b.y) / 0.9) ** 2) ** 1.5)) : 1;
-    strokes.push({ a, b, depth, cap, width: width * a.near, alpha: strength * words * (0.6 + 0.28 * depth) });
+    strokes.push({ a, b, depth, width: width * a.near, alpha: strength * words * (0.6 + 0.28 * depth) });
   };
-  const ring = (place, radius, width, strength, height) => {
-    let before = null;
-    for (let i = 0; i <= STEPS; i++) {
-      const a = (i / STEPS) * TURN, p = place([Math.sin(a) * radius, height(a), Math.cos(a) * radius]);
-      if (before) line(before, p, width, strength, "butt"); // round ends would overlap into beads
-      before = p;
-    }
-  };
-  ORBITS.forEach((make, k) => {
-    const place = make(time), shift = k * 1.9;
-    if (mode === "hum") {
-      ring(place, 1.2 + k * 0.09, [0.042, 0.03, 0.02, 0.014][k], 1 - k * 0.12, (a) => 0.24 * loud(a + shift) * Math.sin(a * 5 - time * 1.6 - k));
-    } else if (k === 0) {
-      for (let i = 0; i < BARS; i++) {
-        const a = (i / BARS) * TURN, tall = 0.02 + 0.2 * loud(a), x = Math.sin(a) * 1.22, z = Math.cos(a) * 1.22;
-        line(place([x, -tall, z]), place([x, tall, z]), 0.034, 1);
-      }
-    } else ring(place, 1.2 + k * 0.09, 0.034 - k * 0.007, 1 - k * 0.1, (a) => (0.05 + 0.2 * loud(a + shift)) * Math.sin(a * 11 - time * 2.4));
-  });
+  const place = orbit(time);
+  for (let i = 0; i < BARS; i++) {
+    const a = (i / BARS) * TURN, tall = 0.02 + 0.2 * loud(a), x = Math.sin(a) * 1.22, z = Math.cos(a) * 1.22;
+    line(place([x, -tall, z]), place([x, tall, z]), 0.034, 1);
+  }
   strokes.sort((p, q) => p.depth - q.depth);
   const paint = (list) => {
-    g.strokeStyle = color("--ink");
-    for (const { a, b, cap, width, alpha } of list) {
-      g.lineCap = cap;
+    g.strokeStyle = color("--ink"); g.lineCap = "round";
+    for (const { a, b, width, alpha } of list) {
       g.globalAlpha = Math.max(0.12, Math.min(1, alpha));
       g.lineWidth = width;
       g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();

@@ -32,6 +32,7 @@ self.YT = { Player: class {
   set(s) { this.state = s; this.events.onStateChange({ data: s }); }
   loadVideoById(id) { this.id = id; this.go(); }
   pauseVideo() { if (this.state === 1) this.set(2); } playVideo() { this.set(1); } getPlayerState() { return this.state; }
+  getCurrentTime() { return self.clock ?? 0; } getDuration() { return 60; } seekTo(s) { self.clock = s; }
 } };
 self.onYouTubeIframeAPIReady();
 """
@@ -622,30 +623,80 @@ def test_chat(page):
     assert page.problems == []
 
 
-def test_lyric_video(page):
-    page = page(finder=True, playlists=playlist("One", "Two"))
-    asked = []
-    def find(route):
-        asked.append(route.request.url)
-        route.fulfill(json={"ids": ["lyric-video"] if "title=One" in route.request.url else []})
-    page.route("**/api/lyric-video?*", find)
+def lyrics_of(page, **stored):
+    page = page(finder=True, playlists=playlist("One", "Two"), **stored)
     page.route("**/api/youtube?*", lambda r: r.fulfill(json={"ids": ["usual-video"]}))
     page.evaluate("location.hash = '#playlist-5'")
     page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
     page.wait_for_function("() => self.videos?.at(-1) === 'usual-video'")
-    lyrics, now = page.locator("#player").get_by_role("button", name="Lyrics"), page.locator("#now b")
-    lyrics.click()
+    page.locator("#player").get_by_role("button", name="Lyrics").click()
+    return page
+
+
+def at(page, seconds, line):
+    page.evaluate("s => { self.clock = s; }", seconds)
+    expect(page.locator(".words [aria-current=true]")).to_have_text(line)
+
+
+def test_words_move_with_the_song(page):
+    page = lyrics_of(page)
+    box = page.get_by_label("Words of One")
+    box.fill("[ar:Ann]\n[00:05.00]First line\n[00:10.50]<00:10.50>Second <00:11.00>line\n[00:20.00]Third line")
+    page.get_by_role("button", name="Show the words").click()
+    expect(page.locator(".words li")).to_have_count(3)
+    at(page, 6, "First line"); at(page, 12, "Second line")
+    # Pressing the line you hear lines the words up from there, and that is remembered.
+    page.locator(".words").get_by_role("button", name="Third line").click()
+    at(page, 12, "Third line"); at(page, 3, "Second line")
+    for style in ("Karaoke", "Rise", "Wave", "Tilt"):
+        page.get_by_role("radio", name=style).check()
+        expect(page.locator(".words [aria-current=true]")).to_be_in_viewport()
+    page.reload()
+    page.evaluate("location.hash = '#lyrics'")
+    expect(page.locator("#view-lyrics")).to_contain_text("Nothing is playing")
+    assert page.evaluate("JSON.parse(localStorage.settings).lyricStyle") == "tilt"
+    assert page.evaluate("JSON.parse(localStorage.words)['one\\nann'].shift.youtube") == pytest.approx(8.05, abs=.1)
+    assert page.problems == []
+
+
+def test_words_follow_the_next_song_and_tapping_sets_the_time(page):
+    page = lyrics_of(page, words={"one\nann": {"text": "[Verse]\nAlpha\n\nBeta\nGamma"}})
+    expect(page.locator(".words li")).to_have_text(["Alpha", "Beta", "Gamma"])
+    at(page, 180, "Gamma")
+    page.get_by_role("button", name="Tap along").click()
+    assert page.evaluate("self.clock") == 0
+    for second in (4, 9, 15):
+        page.evaluate("s => { self.clock = s; }", second)
+        page.keyboard.press("Space")
+    expect(page.get_by_role("button", name="Tap along")).to_be_visible()
+    at(page, 8, "Alpha"); at(page, 9.5, "Beta"); at(page, 16, "Gamma")
+    page.evaluate("fakeVideo.set(0)")  # the song ends
+    expect(page.get_by_label("Words of Two")).to_be_visible()
+    # Words being typed aren't lost when the song changes.
+    page.get_by_label("Words of Two").fill("<img src=x onerror=alert(1)>")
+    page.get_by_role("button", name="Previous song").click()
+    expect(page.locator("#now b")).to_have_text("One")
+    page.get_by_role("button", name="Show the words").click()
+    expect(page.locator(".words li")).to_have_count(3)
+    assert "two\nann" in page.evaluate("Object.keys(JSON.parse(localStorage.words))")
+    page.get_by_role("button", name="Change words").click()
+    page.get_by_role("button", name="Remove words").click()
+    expect(page.get_by_label("Words of One")).to_have_value("")
+    page.get_by_role("button", name="Undo").click()
+    expect(page.locator(".words li")).to_have_count(3)
+    assert page.problems == []
+
+
+def test_lyric_video(page):
+    page = lyrics_of(page)
+    page.route("**/api/lyric-video?*", lambda r: r.fulfill(json={"ids": ["lyric-video"] if "title=One" in r.request.url else []}))
+    page.get_by_role("button", name="Play a lyric video instead").click()
     page.wait_for_function("() => self.videos.at(-1) === 'lyric-video'")
-    expect(lyrics).to_have_attribute("aria-pressed", "true")
-    lyrics.click()
+    page.get_by_role("button", name="Back to the usual video").click()
     page.wait_for_function("() => self.videos.at(-1) === 'usual-video'")
-    lyrics.click()  # remembered
-    page.wait_for_function("() => self.videos.at(-1) === 'lyric-video'")
-    assert len(asked) == 1
-    page.evaluate("fakeVideo.set(0)")
-    expect(now).to_have_text("Two")
-    expect(lyrics).to_have_attribute("aria-pressed", "false")
-    lyrics.click()
+    page.get_by_role("button", name="Next song").click()
+    expect(page.get_by_label("Words of Two")).to_be_visible()
+    page.get_by_role("button", name="Play a lyric video instead").click()
     expect(page.locator("#toast")).to_have_text('No lyric video of "Two" was found.')
     assert page.evaluate("self.videos.at(-1)") == "usual-video"
     assert page.problems == []

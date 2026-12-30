@@ -12,7 +12,7 @@ body {
   font: 400 1rem/1.5 Bricolage, system-ui, sans-serif; color: var(--ink); min-height: 100dvh; overflow-wrap: anywhere;
   padding: max(1rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) calc(6.5rem + env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
 }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; }
 ul, ol { list-style: none; padding: 0; }
@@ -294,6 +294,53 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 .has-stage #sheet { margin-top: 1rem; max-height: calc(100dvh - var(--player) - 6.5rem); min-height: 12rem; }
 .has-stage #sheet::backdrop { background: none; }
 
+/* lyrics */
+.lyrichead { display: flex; align-items: center; gap: .5rem 1rem; }
+.lyrichead > div { min-width: 0; }
+.lyrichead .back { margin: 0; flex: none; }
+.lyrichead h2 { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
+.lyrichead h2, .lyrichead p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lyricstage { position: relative; isolation: isolate; --tall: clamp(15rem, calc(100dvh - var(--player, 0px) - 19rem), 46rem); height: var(--tall); margin: .75rem 0 1rem; overflow: hidden; border-radius: 28px; background: var(--panel); border: 1px solid var(--line); perspective: 38rem; }
+.glow { position: absolute; z-index: -1; inset: -20%; width: 140%; height: 140%; object-fit: cover; opacity: .3; filter: blur(60px) saturate(1.6); animation: sway 40s ease-in-out infinite alternate; }
+.words { position: relative; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: calc(var(--tall) * .38) clamp(1.25rem, 5vw, 4rem) calc(var(--tall) * .5); outline: 0;
+  -webkit-mask-image: linear-gradient(transparent, #000 22%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 22%, #000 70%, transparent); }
+.words::-webkit-scrollbar { display: none; }
+.words li.gap { margin-top: 1.6em; }
+.words button { display: block; width: 100%; min-height: 44px; padding: .3rem 0; border: 0; background: none; color: var(--ink); text-align: left; font-size: clamp(1.45rem, 3vw, 2.6rem); font-weight: 750; line-height: 1.2; letter-spacing: -.01em; text-wrap: balance; opacity: .38; transform: scale(.94); transform-origin: left; transition: opacity .5s, transform .6s cubic-bezier(.2, .8, .3, 1), filter .5s; }
+.words .next button { opacity: .6; }
+.words .now button { opacity: 1; transform: none; }
+.w { display: inline-block; }
+[data-style=flow] .now button { color: var(--playing); }
+[data-style=karaoke] :is(li, .now) button { text-align: center; transform-origin: center; }
+[data-style=karaoke] .w { display: inline; }
+[data-style=karaoke] .now .ink { color: transparent; background: linear-gradient(90deg, var(--playing) var(--p, 0%), color-mix(in srgb, var(--ink) 55%, transparent) var(--p, 0%)); -webkit-background-clip: text; background-clip: text; }
+/* one line at a time, in the middle */
+.lyricstage:is([data-style=rise], [data-style=wave]) .words { overflow: hidden; padding: 0; -webkit-mask-image: none; mask-image: none; }
+.lyricstage:is([data-style=rise], [data-style=wave]) li { position: absolute; inset: 0; margin: 0; display: grid; align-content: center; padding: 0 clamp(1.25rem, 6vw, 5rem) 3rem; visibility: hidden; pointer-events: none; }
+.lyricstage:is([data-style=rise], [data-style=wave]) li button { text-align: center; pointer-events: auto; font-size: clamp(1.9rem, 5vw, 4.2rem); line-height: 1.12; transform: none; transition: none; }
+.lyricstage:is([data-style=rise], [data-style=wave]) :is(.now, .next) { visibility: visible; }
+.lyricstage:is([data-style=rise], [data-style=wave]) .next { align-content: end; padding-bottom: 1.1rem; }
+.lyricstage:is([data-style=rise], [data-style=wave]) .next button { font-size: 1.1rem; font-weight: 600; opacity: .65; }
+[data-style=rise] .now .w { animation: wordup .7s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(var(--i) * 80ms); }
+@keyframes wordup { from { opacity: 0; transform: translateY(.7em) rotate(4deg); filter: blur(8px); } }
+[data-style=wave] .now .w { animation: bob 2.2s ease-in-out infinite, fade .5s; animation-delay: calc(var(--i) * -.24s), 0s; animation-play-state: paused, running; }
+[data-style=wave].moving .now .w { animation-play-state: running; }
+[data-style=wave] .now .w:nth-child(3n + 1) { color: var(--playing); }
+@keyframes bob { 50% { transform: translateY(-.22em); } }
+/* words rolling away into the distance */
+[data-style=tilt] .words { transform: rotateX(32deg) scale(1.08); transform-origin: 50% 65%; }
+[data-style=tilt] .words button { text-align: center; transform-origin: center; }
+[data-style=tilt] .now button { color: var(--playing); }
+.lyrictools { display: grid; gap: .75rem; justify-items: center; text-align: center; }
+.lyrictools .switch { max-width: 100%; overflow-x: auto; }
+.lyrictools .playbuttons { justify-content: center; }
+.lyrictools .outline { min-height: 44px; padding: .45rem 1rem; }
+.tap { display: grid; gap: .1rem; width: min(100%, 34rem); min-height: 6rem; border-radius: 26px; font-weight: 600; touch-action: manipulation; }
+.tap strong { font-size: 1.35rem; font-weight: 750; line-height: 1.2; }
+.wordsform { margin-top: 1rem; justify-items: stretch; }
+textarea { width: 100%; padding: .8rem .9rem; border: 1.5px solid var(--line); border-radius: 14px; background: var(--ground); resize: vertical; }
+@media (max-width: 480px) { .lyrictools .switch span { padding-inline: .7rem; font-size: .9rem; } }
+
 /* settings */
 .settings { justify-items: stretch; gap: 0; padding-block: .4rem; }
 .settings > * { justify-content: space-between; padding: .7rem 0; }
@@ -456,6 +503,7 @@ main > section:not([hidden]) { animation: rise .55s cubic-bezier(.2, .8, .3, 1) 
   .player-small .controls .round { width: 44px; height: 44px; }
   .player-small .controls .enlarge { display: grid; }
   .ask { bottom: 1.25rem; }
+  .lyricstage { --tall: clamp(17rem, calc(100dvh - 22.5rem), 46rem); }
   .player-small .ask { bottom: calc(var(--player, 6rem) + 2.5rem); }
   .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1.25rem; align-items: start; }
 }
