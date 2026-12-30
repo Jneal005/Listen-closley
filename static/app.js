@@ -11,6 +11,7 @@ import { showChat } from "./chat.js";
 import { showBring } from "./bring.js";
 import { watch } from "./fillin.js";
 import { startAccount, lookAgain } from "./account.js";
+import { startSuggestions } from "./suggestions.js";
 import { startUpdates } from "./update.js";
 import { drawAdd } from "./install.js";
 import { showLyrics } from "./lyrics.js";
@@ -343,6 +344,7 @@ try {
   document.title = config.name;
   setFinder(config.youtube);
   startUpdates(config.version);
+  startSuggestions(config.suggestions);
   startAccount(config.accounts ? config.signin ?? ["google"] : [], came).then(() => { if (document.body.dataset.view === "settings" && !$("account")) showSettings($("view-settings")); });
   if (document.body.dataset.view === "settings") showSettings($("view-settings"));
   mountLogo($("name"), config.name);

@@ -1,4 +1,5 @@
 // Library, charts, search and settings.
+import { suggestionPanel } from "./suggestions.js";
 import { updatePanel } from "./update.js";
 import { addPanel } from "./install.js";
 import { el, arrive, button, icon, songRow, moreButton, albumGrid, undoable, toast, failed } from "./ui.js";
@@ -204,7 +205,7 @@ export function showSettings(root) {
       select("Open songs in", [["spotify", "Spotify"], ["youtube", "YouTube"], ["apple_music", "Apple Music"]], s.service, (v) => store.set("service", v)),
       check("keepTrying", "Keep trying", "If there's no match, listen again, up to 3 times. Each try uses one song lookup."),
       navigator.vibrate && check("vibrate", "Vibrate when a song is found", "On phones that support it.")),
-    addPanel(),
+    suggestionPanel(), addPanel(),
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. A playing song's clip goes to a song service to be matched. A hummed clip is matched on Listen's own server. Neither is kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
       el("p", {}, "Your library, playlists and settings stay in this browser, and so do song words you add and files you import. If you sign in, they're also saved in your account, so your other devices have them. Settings stay here. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),

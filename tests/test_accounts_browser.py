@@ -67,7 +67,7 @@ def world(tmp_path, monkeypatch, inbox):
     server.should_exit = True
     thread.join(5)
     with psycopg.connect(URL, autocommit=True) as db:
-        db.execute("drop table if exists items, sessions, users, codes")
+        db.execute("drop table if exists items, sessions, users, codes, suggestions")
 
 
 def enter(page):
@@ -211,3 +211,31 @@ def test_email_sign_in(world):
     other = world.device("ann", sign_in=False)
     assert other.problems == []
     assert [p for p in page.problems if "401" not in p and "429" not in p] == []
+
+
+def test_suggestion_box(world):
+    import os
+    import psycopg
+    guest = world.device("ann", sign_in=False)
+    box = guest.locator("#suggestions")
+    box.get_by_label("Tell us what to add, change or fix").fill("<img src=x onerror=alert(1)> Add a sleep timer")
+    guest.evaluate("dispatchEvent(new Event('focus'))")
+    if os.getenv("SHOTS"): box.screenshot(path=os.getenv("SHOTS") + "/41-suggest.png")
+    box.get_by_role("button", name="Send suggestion").click()
+    expect(box).to_contain_text("Your suggestion was sent")
+    expect(box).not_to_contain_text("Sent in")
+    ann = world.device("ann")
+    expect(ann.locator("#suggestions")).not_to_contain_text("Sent in")
+    with psycopg.connect(URL, autocommit=True) as db: db.execute("update users set owner = true")
+    ann.set_viewport_size({"width": 390, "height": 844})
+    ann.reload()
+    sent = ann.locator("#suggestions .sentin")
+    expect(sent.locator("li p")).to_have_text(["<img src=x onerror=alert(1)> Add a sleep timer"])
+    if os.getenv("SHOTS"): ann.locator("#suggestions").screenshot(path=os.getenv("SHOTS") + "/42-sentin.png")
+    sent.get_by_role("button", name="Done").click()
+    expect(sent).to_contain_text("Nothing yet")
+    ann.get_by_role("button", name="Undo").click()
+    expect(sent.locator("li")).to_have_count(1)
+    ann.get_by_role("button", name="Sign out").click()
+    expect(ann.locator("#suggestions")).not_to_contain_text("Sent in")
+    assert guest.problems + ann.problems == []

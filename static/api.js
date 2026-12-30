@@ -19,7 +19,7 @@ async function mine(path, method = "GET", body) {
   if (!res.ok) throw Object.assign(new Error(got.error?.message ?? "Something went wrong on the server. Try again."), { code: got.error?.code });
   return got;
 }
-export const account = { here: () => mine("/here"), who: () => mine(""), signOut: () => mine("/signout", "POST"), remove: () => mine("", "DELETE"), sendCode: (email) => mine("/code", "POST", { email }), checkCode: (code) => mine("/code/check", "POST", { code }), sync: (cursor, changes) => mine("/sync", "POST", { cursor, changes }) };
+export const account = { here: () => mine("/here"), who: () => mine(""), signOut: () => mine("/signout", "POST"), remove: () => mine("", "DELETE"), sendCode: (email) => mine("/code", "POST", { email }), checkCode: (code) => mine("/code/check", "POST", { code }), suggest: (text, website) => mine("/suggestions", "POST", { text, website }), suggestions: () => mine("/suggestions"), suggestionDone: (id, done) => mine(`/suggestions/${id}`, "POST", { done }), sync: (cursor, changes) => mine("/sync", "POST", { cursor, changes }) };
 export const loadConfig = () => get("/api/config");
 export const songDetails = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const songCover = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200), brief: true });

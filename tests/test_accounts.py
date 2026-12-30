@@ -57,7 +57,7 @@ def new(google, tmp_path):
     if URL:
         import psycopg
         with psycopg.connect(URL, autocommit=True) as db:
-            db.execute("drop table if exists items, sessions, users, codes")
+            db.execute("drop table if exists items, sessions, users, codes, suggestions")
 
 
 def sign_in(c, google, who):
@@ -277,7 +277,7 @@ def test_older_databases_are_brought_up_to_date(new, google, inbox):
     with psycopg.connect(URL, autocommit=True) as db:
         db.execute("create table users (id bigint generated always as identity primary key, google_id text not null unique, name text not null default '', rev bigint not null default 0, created timestamptz not null default now())")
         db.execute("insert into users (google_id, name) values ('ann', 'Ann')")
-    assert new("ann").get("/api/account", headers=OURS).json() == {"id": "1", "name": "Ann", "email": None}
+    assert new("ann").get("/api/account", headers=OURS).json() == {"id": "1", "name": "Ann", "email": None, "owner": False}
     c = new(**MAIL)
     ask(c, "ann@mail.test")
     assert check(c, inbox[0][1][:6]).status_code == 200
@@ -297,3 +297,32 @@ def test_the_email_itself(monkeypatch):
     mail.deliver(Settings(**MAIL), "ann@mail.test", "123456 is your Listen code", "Hello")
     assert sent[0] == ("smtp.gmail.com", 465) and sent[1] == ("listen@mail.test", "p")
     assert sent[2]["To"] == "ann@mail.test" and sent[2]["From"] == "Listen <listen@mail.test>"
+
+
+@needs_database
+def test_suggestions(new, monkeypatch):
+    import psycopg
+    guest, ann, bob = new(), new("ann"), new("bob")
+    assert guest.get("/api/config").json()["suggestions"] is True
+    send = lambda c, text, ip="1", **kw: c.post("/api/account/suggestions", json={"text": text, **kw}, headers={**OURS, "X-Real-IP": ip}).status_code
+    assert send(guest, "<b>More jazz</b>") == 200 and send(guest, "Buy pills", website="x") == 200
+    assert send(guest, "  a ") == 422 and send(guest, "x" * 1001) == 422 and send(guest, "é" * 1000) == 200
+    assert guest.post("/api/account/suggestions", json={"text": "No header"}).status_code == 403
+    # Only the owner reads them, and nothing in the app makes someone the owner.
+    read = lambda c: c.get("/api/account/suggestions", headers=OURS)
+    away = lambda c, n, done=True: c.post(f"/api/account/suggestions/{n}", json={"done": done}, headers=OURS)
+    assert read(guest).status_code == 401 and read(ann).status_code == 403 and away(ann, 1).status_code == 403 and away(guest, 1).status_code == 401
+    with psycopg.connect(URL, autocommit=True) as db:
+        db.execute("update users set owner = true where google_id = 'ann'")
+        assert ann.get("/api/account", headers=OURS).json()["owner"] is True and bob.get("/api/account", headers=OURS).json()["owner"] is False
+        got = read(ann).json()["list"]
+        assert [s["text"] for s in got] == ["é" * 1000, "<b>More jazz</b>"] and read(bob).status_code == 403
+        assert away(ann, got[1]["id"]).status_code == 200 and len(read(ann).json()["list"]) == 1
+        away(ann, got[1]["id"], False)
+        assert len(read(ann).json()["list"]) == 2
+        # Limits for one place, then for everyone; the network address isn't kept past a day.
+        assert [send(guest, "again") for _ in range(4)] == [200, 200, 200, 429] and send(guest, "elsewhere", "2") == 200
+        db.execute("update suggestions set created = created - interval '25 hours'")
+        monkeypatch.setattr("app.accounts.FROM_ALL", 1)
+        assert send(guest, "new day") == 200 and send(guest, "too many", "3") == 429
+        assert db.execute("select count(*) from suggestions where place is not null").fetchone()[0] == 1

@@ -41,6 +41,9 @@ create table if not exists items (user_id bigint not null references users(id) o
 create index if not exists items_rev on items(user_id, rev);
 create table if not exists codes (token text primary key, email text not null, code text not null, place text not null, tries int not null default 0,
   created timestamptz not null default now());
+create table if not exists suggestions (id bigint generated always as identity primary key, text text not null, place text, done boolean not null default false,
+  created timestamptz not null default now());
+alter table users add column if not exists owner boolean not null default false;
 do $$ begin  -- databases from before email sign-in
   if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'users' and column_name = 'email') then
     alter table users add column email text unique;
@@ -68,6 +71,18 @@ class Address(BaseModel):
 class Code(BaseModel):
     code: str = Field(pattern=r"^\d{6}$")
 
+
+class Suggestion(BaseModel):
+    text: str = Field(min_length=3, max_length=1000)
+    website: str = ""  # a box people can't see; only programs fill it in
+
+
+class Done(BaseModel):
+    done: bool
+
+
+# Suggestions: this many from one place an hour, from everyone a day, and kept in all.
+FROM_PLACE, FROM_ALL, KEPT, SHOWN = 5, 200, 5000, 200
 
 # A code works for 10 minutes, for 5 tries, in the browser that asked for it. The limits on sending
 # keep strangers from flooding someone's inbox or using up the mail account's daily allowance.
@@ -182,12 +197,12 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
         reply.set_cookie(name(request), token, max_age=DAYS * 86400, path="/", httponly=True, secure=secure(request), samesite="lax")
         return reply
 
-    async def read(request: Request, shape):
+    async def read(request: Request, shape, most: int = 2000):
         """A small JSON body, or None if it isn't what it should be."""
         body = bytearray()
         async for chunk in request.stream():
             body += chunk
-            if len(body) > 2000:
+            if len(body) > most:
                 return None
         try:
             return shape.model_validate_json(bytes(body))
@@ -280,10 +295,64 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
             log.warning("accounts: %s", type(exc).__name__)
             return fail(503, "accounts_down", "Your account can't be reached right now. Your music is still in this browser.")
 
+    async def owns(db, me) -> bool:
+        """The owner is marked by hand in the database, so nobody can become it through the app."""
+        return (await (await db.execute("select owner from users where id = %s", (me[0],))).fetchone())[0]
+
+    @api.post("/suggestions")
+    async def suggest(request: Request):
+        """Open to everyone, signed in or not. Who sent it isn't kept."""
+        if foreign(request):
+            return fail(403, "forbidden", "Not allowed.")
+        given = await read(request, Suggestion, 9000)
+        words = given.text.replace("\x00", "").strip() if given else ""
+        if len(words) < 3:
+            return fail(422, "bad_text", "A suggestion is between 3 and 1,000 characters.")
+        if given.website:
+            return {"ok": True}
+        place = hashed(request.headers.get("x-real-ip") or (request.client.host if request.client else ""))
+        try:
+            async with store.open() as db:
+                await db.execute("select pg_advisory_xact_lock(7313)")  # so ones sent at the same moment are all counted
+                await db.execute("update suggestions set place = null where place is not null and created < now() - interval '1 day'")
+                near, today, kept = await (await db.execute("select count(*) filter (where place = %s and created > now() - interval '1 hour'),"
+                                                            " count(*) filter (where created > now() - interval '1 day'), count(*) from suggestions", (place,))).fetchone()
+                if near >= FROM_PLACE:
+                    return fail(429, "wait", "Thanks, that's a lot of suggestions. Send the next one in an hour.")
+                if today >= FROM_ALL or kept >= KEPT:
+                    return fail(429, "wait", "The suggestion box is full right now. Try again tomorrow.")
+                await db.execute("insert into suggestions (text, place) values (%s, %s)", (words, place))
+        except Exception as exc:
+            log.warning("suggestions: %s", type(exc).__name__)
+            return fail(503, "accounts_down", "Your suggestion couldn't be saved. Try again in a minute.")
+        return {"ok": True}
+
+    @api.get("/suggestions")
+    async def suggestions(request: Request):
+        async def work(db, me):
+            if not await owns(db, me):
+                return fail(403, "forbidden", "Not allowed.")
+            rows = await (await db.execute("select id, text, extract(epoch from created)::bigint from suggestions where not done order by id desc limit %s", (SHOWN + 1,))).fetchall()
+            return {"list": [{"id": i, "text": text, "at": at} for i, text, at in rows[:SHOWN]], "more": len(rows) > SHOWN}
+        return await signed_in(request, work)
+
+    @api.post("/suggestions/{number}")
+    async def put_away(request: Request, number: int):
+        given = await read(request, Done)
+
+        async def work(db, me):
+            if not await owns(db, me):
+                return fail(403, "forbidden", "Not allowed.")
+            if not given or not 0 < number < 2**63:
+                return fail(422, "bad_request", "That couldn't be read.")
+            await db.execute("update suggestions set done = %s where id = %s", (given.done, number))
+            return {"ok": True}
+        return await signed_in(request, work)
+
     @api.get("")
     async def who(request: Request):
-        async def work(_, me):
-            return {"id": str(me[0]), "name": me[1], "email": me[3]}
+        async def work(db, me):
+            return {"id": str(me[0]), "name": me[1], "email": me[3], "owner": await owns(db, me)}
         return await signed_in(request, work)
 
     @api.get("/here")

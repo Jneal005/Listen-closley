@@ -358,6 +358,12 @@ textarea { width: 100%; padding: .8rem .9rem; border: 1.5px solid var(--line); b
 .mailform { display: grid; gap: .5rem; width: 100%; margin-top: .5rem; }
 .mailform label { font-weight: 600; }
 .mailform [role=alert] { color: var(--coral-ink, inherit); font-weight: 600; }
+.trap { position: absolute; left: -99rem; width: 1px; height: 1px; opacity: 0; }
+.sentin { width: 100%; border-top: 1px solid var(--line); margin-top: .75rem; padding-top: 1rem; }
+.sentin ul { list-style: none; margin: .5rem 0 0; padding: 0; max-height: 26rem; overflow-y: auto; }
+.sentin li { padding: .75rem 0; border-top: 1px solid var(--line); }
+.sentin li p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sentin li div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .mailrow { display: flex; flex-wrap: wrap; gap: .6rem; }
 .mailrow input { flex: 1 1 11rem; min-width: 0; }
 .google:hover { background: #f4f6f4; }
