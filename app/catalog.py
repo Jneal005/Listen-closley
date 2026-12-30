@@ -70,15 +70,15 @@ class Catalog:
                 artists[c.artist_id] = c.artist
         return {"songs": songs[:8], "artists": [{"id": i, "name": n} for i, n in artists.items()][:3]}
 
-    async def details(self, title: str, artist: str) -> tuple[Candidate | None, list[Candidate]]:
-        """The song itself, and other songs by the same artist."""
+    async def details(self, title: str, artist: str, brief: bool = False) -> tuple[Candidate | None, list[Candidate]]:
+        """The song itself, and other songs by the same artist (left out if brief, which saves a request)."""
         body = await self._get(ITUNES, term=f"{title} {artist}", entity="song", limit=10)
         wanted = Candidate(title=title, artist=artist)
         row = next((r for r in body.get("results", []) if same_song(wanted, r)), None)
         if not row:
             return None, []
         more: list[Candidate] = []
-        if row.get("artistId"):
+        if row.get("artistId") and not brief:
             try:
                 found = await self._get(LOOKUP, id=row["artistId"], entity="song", limit=20)
             except CatalogError:

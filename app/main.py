@@ -121,9 +121,9 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     unavailable = "Apple's music catalogue isn't answering right now. Try again in a minute."
 
     @app.get("/api/song")
-    async def song(title: str = Query(min_length=1, max_length=200), artist: str = Query("", max_length=200)):
+    async def song(title: str = Query(min_length=1, max_length=200), artist: str = Query("", max_length=200), brief: bool = False):
         try:
-            found, more = await catalog.details(title, artist)
+            found, more = await catalog.details(title, artist, brief)
         except CatalogError:
             return fail(503, "catalog", unavailable)
         return public({"song": present(found) if found else None, "more": [present(c) for c in more]})

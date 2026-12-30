@@ -32,7 +32,7 @@ export function showLibrary(root, links) {
     if (!artists) return body.replaceChildren(albumGrid(list.map((s) => ({ ...s, id: s.album_id, title: s.album.replace(/ - (Single|EP)$/, "") })), links.openAlbum, true));
     body.replaceChildren(el("ul", { className: "rows wide" }, list.map((s) => songRow({ ...s, title: s.artist, artist: `${s.n.size} ${s.n.size === 1 ? "song" : "songs"}` }, () => links.openArtist(s.artist_id ? { id: s.artist_id } : { name: s.artist }), { extra: false }))));
   };
-  root.replaceChildren(el("h2", { className: "title" }, "Library"),
+  root.replaceChildren(el("div", { className: "parthead" }, el("h2", { className: "title" }, "Library"), button("Import from Spotify or Apple Music", links.openImport, "outline")),
     el("div", { className: "switch tabs", role: "radiogroup", "aria-label": "Show in library" }, Object.entries(TABS).map(([value, text]) =>
       el("label", {}, el("input", { type: "radio", name: "tab", value, checked: look.tab === value, on: { change: () => { look.tab = value; fill(); } } }), el("span", {}, text)))), adder, body);
   fill();
@@ -47,6 +47,7 @@ function showSongs(root, open) {
     return;
   }
   const rows = el("div");
+  let room = 200;
   const chip = (value, text) => el("label", {}, el("input", { type: "radio", name: "show", value, checked: look.show === value, on: { change: () => { look.show = value; fill(); } } }), el("span", {}, text));
   const counts = {};
   for (const e of list) counts[e.song.artist] = (counts[e.song.artist] ?? 0) + 1;
@@ -58,12 +59,13 @@ function showSongs(root, open) {
     const by = (k) => (a, b) => a.song[k].localeCompare(b.song[k]);
     if (look.sort !== "new") found.sort(by(look.sort));
     const groups = new Map();
-    for (const e of found) {
+    for (const e of found.slice(0, room)) {
       const g = look.sort === "new" ? dayName(e.at) : look.sort === "artist" ? e.song.artist : "";
-      groups.set(g, [...(groups.get(g) ?? []), e]);
+      groups.has(g) ? groups.get(g).push(e) : groups.set(g, [e]);
     }
     rows.replaceChildren(...[...groups].map(([name, entries]) => el("section", {}, name && el("h3", {}, name),
       el("ul", { className: "rows wide" }, entries.map((e) => songRow(e.song, open, { extra: el("div", { className: "moves" }, heart(e), moreButton(e.song)) }))))));
+    if (found.length > room) rows.append(button("Show more", () => { room += 400; fill(); }, "outline"));
     if (!found.length) rows.replaceChildren(el("p", { className: "soft" }, look.show === "fav" && !words ? "No favorites yet. Press the heart next to a song to add it." : "No songs match."));
   }
   function heart(e) {
@@ -76,7 +78,7 @@ function showSongs(root, open) {
   root.replaceChildren(
     el("p", { className: "soft" }, `${list.length} ${list.length === 1 ? "song" : "songs"}${most > 1 ? `, ${most} of them by ${artist}` : ""}.`),
     el("div", { className: "bar" },
-      el("input", { type: "search", id: "library-words", placeholder: "Search your songs", "aria-label": "Search your songs", value: look.words, on: { input: (ev) => { look.words = ev.target.value; fill(); } } }),
+      el("input", { type: "search", id: "library-words", placeholder: "Search your songs", "aria-label": "Search your songs", value: look.words, on: { input: (ev) => { look.words = ev.target.value; room = 200; fill(); } } }),
       el("div", { className: "switch", role: "radiogroup", "aria-label": "Show" }, chip("all", "All"), chip("fav", "Favorites")),
       select("Sort by", [["new", "Newest first"], ["title", "Title"], ["artist", "Artist"]], look.sort, (v) => { look.sort = v; fill(); })),
     rows,
@@ -209,7 +211,7 @@ export function showSettings(root) {
     !installed && el("div", { className: "panel" }, el("h3", {}, "Put Listen on your home screen"), el("p", {}, "It opens full screen, like an app."), button("Install", install)),
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. The clip goes to a song service to be matched and isn't kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
-      el("p", {}, "Your library, playlists and settings stay in this browser. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),
+      el("p", {}, "Your library, playlists and settings stay in this browser, and so do song words you add and files you import. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),
         el("p", {}, "Discover uses your library, playlists, recent searches, thumbs up and down, and the songs you've played. Those lists, and your history in the Library, also stay in this browser."),
         el("p", {}, "Full songs play in YouTube's or Apple Music's own player, and only if you choose them. They then see that you're playing, as on their own sites. YouTube's player falls under ",
           el("a", { href: "https://www.youtube.com/t/terms", target: "_blank", rel: "noopener noreferrer" }, "YouTube's terms"), " and ",

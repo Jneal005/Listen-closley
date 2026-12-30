@@ -3,7 +3,8 @@ const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(k
 const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
 
 // ---- songs ----
-const KEY = "found-songs", LIMIT = 500;
+const KEY = "found-songs";
+export const LIMIT = 10000;
 const same = (a, b) => a.title === b.title && a.artist === b.artist;
 
 export const all = () => { const list = read(KEY, []); return Array.isArray(list) ? list : []; };
@@ -26,7 +27,7 @@ export function remove(song) { save(all().filter((e) => !same(e.song, song))); }
 
 // ---- playlists ----
 export const songKey = (s) => `${s.title}\n${s.artist}`.toLowerCase();
-const KEPT = ["title", "artist", "album", "year", "art_url", "genre", "seconds", "preview_url", "artist_id", "album_id", "links", "instrumental"];
+const KEPT = ["title", "artist", "album", "year", "art_url", "genre", "seconds", "preview_url", "artist_id", "album_id", "links", "instrumental", "bare"];
 export const keep = (song) => Object.fromEntries(KEPT.filter((k) => song[k] != null).map((k) => [k, song[k]]));
 export const playlists = () => { const list = read("playlists", []); return Array.isArray(list) ? list : []; };
 export const playlist = (id) => playlists().find((p) => String(p.id) === String(id));
@@ -41,6 +42,52 @@ export function changePlaylist(id, edit) {
   if (!p) return true;
   edit(p); p.at = Date.now();
   return savePlaylists(list);
+}
+
+// ---- bringing in a library from another service ----
+/** Adds songs and playlists. Nothing is changed unless all of it fits; then returns null. */
+export function bringIn(songs, lists) {
+  const before = [KEY, "playlists"].map((k) => [k, localStorage.getItem(k)]);
+  const undo = () => { for (const [k, v] of before) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); dispatchEvent(new Event("librarychange")); };
+  const have = new Map(all().map((e) => [songKey(e.song), e])), now = Date.now(), room = LIMIT - have.size, fresh = new Map();
+  let known = 0, over = 0;
+  songs.forEach(({ song, at, fav }, i) => {
+    const id = songKey(song), old = have.get(id) ?? fresh.get(id);
+    if (old) { if (have.has(id)) known++; old.fav ||= fav; return; }
+    if (fresh.size >= room) return over++;
+    fresh.set(id, { id: `${now}-in${i}`, at: at ?? now - i, mode: "imported", song: { ...song, bare: true }, fav, times: 1 });
+  });
+  const mine = playlists(), made = [];
+  let number = now;
+  for (const p of lists) {
+    const old = mine.find((x) => x.from === p.from), add = p.songs.map((s) => ({ ...keep(s), bare: true }));
+    if (old) { // brought in before: only what's new is added
+      const there = new Set(old.songs.map(songKey)), extra = add.filter((s) => !there.has(songKey(s)));
+      if (extra.length) { old.songs.push(...extra); old.at = now; }
+      made.push(old.id);
+      continue;
+    }
+    while (mine.some((x) => x.id === number)) number++;
+    mine.push({ id: number, name: p.name, note: p.note, from: p.from, at: now, songs: add });
+    made.push(number);
+  }
+  // Leave some room, so plays and new finds can still be kept.
+  const spare = "spare", ok = write(KEY, [...have.values(), ...fresh.values()].sort((a, b) => b.at - a.at)) && write("playlists", mine) && write(spare, "x".repeat(300000));
+  try { localStorage.removeItem(spare); } catch { /* nothing was kept */ }
+  if (!ok) { try { undo(); } catch { /* it never changed */ } return null; }
+  dispatchEvent(new Event("librarychange"));
+  return { added: fresh.size, known, over, lists: made, undo };
+}
+/** Covers and such for imported songs, by songKey. */
+export function fillIn(found) {
+  const lists = playlists(), songs = all(), add = (s) => Object.assign(s, found.get(songKey(s)));
+  songs.forEach((e) => add(e.song)); lists.forEach((p) => p.songs.forEach(add));
+  write(KEY, songs); savePlaylists(lists);
+}
+/** Links that search each service, for songs that came without any. */
+export function links({ title, artist, links: known }) {
+  const q = encodeURIComponent(`${title} ${artist}`), url = (u) => ({ url: u + q, direct: false });
+  return { spotify: url("https://open.spotify.com/search/"), youtube: url("https://www.youtube.com/results?search_query="), apple_music: url("https://music.apple.com/us/search?term="), ...known };
 }
 
 // ---- thumbs up (1) and down (-1), used only for suggestions ----

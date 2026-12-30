@@ -14,6 +14,7 @@ export const stopPreview = () => player.pause();
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export function showSong(root, song, { open, back, openArtist, openAlbum }) {
+  song.links = store.links(song);
   let cover = null, shown = null, rest = [];
   const draw = (more = [], loading = false) => {
     const entry = store.find(song), first = store.settings.service in SERVICES ? store.settings.service : "spotify";

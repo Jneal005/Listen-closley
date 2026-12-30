@@ -8,6 +8,8 @@ import { showSong, stopPreview, key } from "./song.js";
 import { showLibrary, showCharts, showSearch, showSettings, chartCountry } from "./views.js";
 import { showMix } from "./mixes.js";
 import { showChat } from "./chat.js";
+import { showBring } from "./bring.js";
+import { watch } from "./fillin.js";
 import { showLyrics } from "./lyrics.js";
 import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent } from "./player.js";
@@ -39,6 +41,7 @@ const links = {
   openArtist: (who) => visit(who.id ? `#artist-${who.id}` : "#artist", { artist: who }),
   openAlbum: ({ id }) => visit(`#album-${id}`, {}),
   openPlaylist: (id) => visit(`#playlist-${id}`, {}),
+  openImport: () => visit("#import", {}),
   openMix: (mix) => (mix.songs ? visit("#mix", { mix }) : visit(`#mix-${mix.key}`, {})), // ones made for you travel with the page
   back: () => history.back(),
 };
@@ -53,11 +56,11 @@ function visit(hash, data) {
 function go() {
   const here = history.state ?? {}, [, name, id] = location.hash.match(/^#([a-z]+)(?:-([\w-]+))?$/) ?? [];
   const who = id ? { id } : here.artist;
-  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist") && id) || name === "lyrics" || (name === "mix" && (id || here.mix)) ? name : "listen";
+  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist") && id) || name === "lyrics" || name === "import" || (name === "mix" && (id || here.mix)) ? name : "listen";
   stopPreview();
   arrive();
   document.body.dataset.view = view;
-  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "lyrics"]) $(`view-${part}`).hidden = part !== view;
+  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "lyrics", "import"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   const root = $(`view-${view}`), back = here.inside ? links.back : () => { location.hash = "#listen"; };
   if (view === "listen") { showLatest(); showPopular(); draw(); }
@@ -68,6 +71,7 @@ function go() {
   if (view === "chat") showChat(root, links, chartCountry());
   if (view === "settings") showSettings(root);
   if (view === "lyrics") showLyrics(root, { back });
+  if (view === "import") showBring(root, { ...links, back: here.inside ? links.back : () => { location.hash = "#library"; } });
   dispatchEvent(new Event("viewchange"));
   if (view === "artist") showArtist(root, who, { ...links, back });
   if (view === "album") showAlbum(root, id, { ...links, back });
@@ -92,7 +96,7 @@ addEventListener("scroll", () => document.body.classList.toggle("scrolled", scro
 addEventListener("popstate", go);
 
 function showLatest() {
-  const list = store.all().slice(0, 12).map((e) => e.song);
+  const list = store.all().filter((e) => e.mode !== "imported").slice(0, 12).map((e) => e.song);
   $("latest").replaceChildren(list.length ? shelf("Latest finds", list, openSong) : "");
 }
 async function showPopular() {
@@ -149,6 +153,7 @@ function mark() {
   const sounding = document.body.dataset.sound === "on";
   for (const b of document.querySelectorAll(".play")) {
     if (!b.song) continue;
+    watch(b);
     const on = isCurrent(b.song);
     b.classList.toggle("on", on);
     b.closest("li")?.classList.toggle("playing", on);

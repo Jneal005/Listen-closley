@@ -146,3 +146,9 @@ def test_suggestions_while_typing(make, net):
     assert body["artists"] == [{"id": 5, "name": "Beyonc\u00e9"}]
     assert len(body["songs"]) == 3 and body["songs"][0]["preview_url"]
     assert c.get("/api/suggest?q=").status_code == 422
+
+
+def test_brief_details_take_one_request(make, net):
+    net.replies["itunes.apple.com"] = {"results": [ROW]}
+    r = make().get("/api/song?title=Hey&artist=Ann&brief=true").json()
+    assert r["song"]["title"] == "Hey" and r["more"] == [] and len(net.sent) == 1

@@ -64,6 +64,9 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
 - **Lyrics:** shows the words of the song that's playing in one of five animations, in time with it. You add the words once per song (plain, or a timed .lrc file)
   and they stay in your browser. Timing starts as a guess; press the line you hear to line it up, or tap along. Showing lyrics automatically needs a license,
   so a licensed service would go in `static/words.js`. A song without words can switch to its lyric video on YouTube.
+- **Import:** the Library has a page with the steps for getting your data from Spotify or Apple Music. It reads their download (the zip as it is), an iTunes or
+  Music library file, or a CSV of songs, in the browser only (`static/readfiles.js`). It shows what's inside before adding, lists what was left out, and can be undone.
+  Importing the same playlist again only adds new songs. Covers fill in slowly for the songs on screen.
 - **Add by link:** paste a YouTube link in the Library, or in a playlist's search box, and the song is saved with its title, artist and
   cover. It then plays that exact video.
 - **Player:** on laptops it collapses into a small card and opens again. Like the song or add it to a playlist while it plays. An autoplay switch decides if the next song starts by itself. It plays any list with 30 second previews, full songs in YouTube's own player, or Apple Music's own player (full songs
