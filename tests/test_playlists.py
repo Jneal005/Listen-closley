@@ -335,6 +335,38 @@ def test_paste_a_link_in_search(page):
     assert page.evaluate("document.documentElement.scrollWidth") <= 390 and page.problems == []
 
 
+def test_make_a_playlist_from_links(page):
+    page = page(phone=True, playlists=[])
+    def answer(r):
+        for id, title in (("aaaaaaaaaaa", "First"), ("bbbbbbbbbbb", "Second")):
+            if f"id={id}" in r.request.url: return r.fulfill(json={"song": song(title, preview=False)})
+        r.fulfill(status=404, json={"error": {"code": "youtube_missing", "message": "YouTube has no video at that link."}})
+    page.route("**/api/youtube/song?*", answer)
+    page.get_by_role("link", name="Library").click()
+    page.get_by_role("radio", name="Playlists").check()
+    page.get_by_role("button", name="New playlist").click()
+    sheet = page.locator("#sheet")
+    box = sheet.get_by_label("YouTube link of a song to add")
+    sheet.get_by_label("Playlist name").fill("Road trip")
+    box.fill("https://youtu.be/aaaaaaaaaaa"); box.dispatch_event("paste")  # pasting is enough
+    expect(sheet.locator(".linkadder li b")).to_have_text(["First"])
+    box.fill("https://youtu.be/zzzzzzzzzzz"); sheet.get_by_role("button", name="Create").click()
+    expect(sheet.locator(".linknote")).to_contain_text("no video at that link")
+    assert saved(page) == []
+    page.problems.clear()  # the 404 above
+    box.fill("https://youtu.be/bbbbbbbbbbb"); box.press("Enter")
+    expect(sheet.locator(".linkadder li b")).to_have_text(["First", "Second"])
+    if os.getenv("SHOTS"): page.screenshot(path=os.getenv("SHOTS") + "/61-new.png")
+    sheet.get_by_role("button", name="Remove First").click()
+    box.fill("https://youtu.be/aaaaaaaaaaa")  # still in the box when Create is pressed
+    sheet.get_by_role("button", name="Create").click()
+    expect(page.locator("#view-playlist h2")).to_have_text("Road trip")
+    assert [s["title"] for s in saved(page)[0]["songs"]] == ["Second", "First"]
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    page.wait_for_function("() => self.videos?.at(-1) === 'bbbbbbbbbbb'")
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390 and page.problems == []
+
+
 def test_apple_music_player(page):
     page = page(playlists=playlist("One", "Three"))
     page.evaluate("location.hash = '#playlist-5'")

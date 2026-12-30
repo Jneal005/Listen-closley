@@ -43,7 +43,7 @@ export function showPlaylist(root, id, { back, openSong }) {
   const take = (i) => { const before = list().songs; change((p) => p.songs.splice(i, 1)); undoable("Removed from the playlist.", () => change((p) => { p.songs = before; })); };
 
   function rows(p) {
-    if (!p.songs.length) return el("p", { className: "panel" }, "This playlist is empty. Search below, or press the three dots next to any song in the app.");
+    if (!p.songs.length) return el("p", { className: "panel" }, "This playlist is empty. Search or paste a YouTube link below, or press the three dots next to any song in the app.");
     return trackList(p.songs, { openSong, editing, extra: (s, i) => (editing ? el("div", { className: "moves" },
       el("button", { type: "button", className: "round", "data-up": "", "aria-label": `Move ${s.title} up`, disabled: i === 0, on: { click: () => move(i, -1) } }, icon("up")),
       el("button", { type: "button", className: "round", "data-down": "", "aria-label": `Move ${s.title} down`, disabled: i === p.songs.length - 1, on: { click: () => move(i, 1) } }, icon("down")),
@@ -80,7 +80,7 @@ export function showPlaylist(root, id, { back, openSong }) {
   const input = el("input", { type: "search", id: "add-words", placeholder: "Song, artist or YouTube link", "aria-label": "Search for songs to add", maxLength: 500 });
   const field = suggestBox(input, { country: store.settings.country || "us", skip: isLink,
     pick: (item) => { words = input.value = item.song ? `${item.text} ${item.song.artist}` : item.text; look(); } });
-  const adder = el("section", { className: "part" }, el("h3", {}, "Add songs"),
+  const adder = el("section", { className: "part" }, el("h3", {}, "Add songs"), el("p", { className: "soft" }, "Search by name, or paste a YouTube link."),
     el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); words = input.value.trim(); look(); } } }, field, el("button", { className: "solid" }, "Search")), results);
   const page = el("div");
 
@@ -143,15 +143,50 @@ export function addToPlaylist(songs) {
 }
 function nameForm(songs, then) {
   const input = el("input", { type: "text", id: "playlist-name", placeholder: "Playlist name", "aria-label": "Playlist name", required: true, maxLength: 80, autocomplete: "off" });
-  return el("form", { className: "bar", on: { submit: (e) => {
+  const create = el("button", { className: "solid" }, "Create");
+  const picked = [...songs], links = then && linkAdder(picked); // links are for a new, empty playlist
+  return el("form", { className: "bar", on: { submit: async (e) => {
     e.preventDefault();
     const name = input.value.trim();
-    if (!name) return;
-    const id = store.makePlaylist(name, songs);
+    if (!name || create.disabled) return;
+    if (links) { // a link that's still in the box counts too
+      create.disabled = true;
+      const fine = await links.take();
+      create.disabled = false;
+      if (!fine || !input.isConnected || !$("sheet").open) return;
+    }
+    const id = store.makePlaylist(name, picked);
     if (!id) return toast("This browser won't save the playlist. Private browsing may be on.");
     $("sheet").close();
-    toast(songs.length ? `Added to "${name}".` : `"${name}" created.`);
+    toast(songs.length ? `Added to "${name}".` : picked.length ? `"${name}" created with ${count(picked.length)}.` : `"${name}" created.`);
     dispatchEvent(new Event("playlistschange"));
     then?.(id);
-  } } }, input, el("button", { className: "solid" }, "Create"));
+  } } }, input, links ? "" : create, links?.box ?? "", links ? create : "");
+}
+/** Songs from YouTube links, collected in `picked` while a playlist is being made. */
+function linkAdder(picked) {
+  const input = el("input", { type: "text", inputMode: "url", id: "playlist-link", placeholder: "Paste a YouTube link", "aria-label": "YouTube link of a song to add", maxLength: 500, autocomplete: "off",
+    on: { paste: () => setTimeout(() => { if (isLink(input.value)) take(); }), keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); take(); } } } });
+  const add = button("Add", () => take(), "outline"), note = el("p", { className: "linknote", role: "alert", hidden: true }), list = el("ul", { className: "rows", "aria-label": "Songs in the new playlist" });
+  const draw = () => list.replaceChildren(...picked.map((s, i) => el("li", {}, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist)),
+    el("button", { type: "button", className: "round", "aria-label": `Remove ${s.title}`, on: { click: () => { picked.splice(i, 1); draw(); } } }, icon("close")))));
+  let busy = null;
+  const take = () => (busy ??= look().finally(() => { busy = null; }));
+  async function look() { // false: the link didn't work, and the note says why
+    const text = input.value.trim();
+    note.hidden = true;
+    if (!text) return true;
+    add.disabled = true; add.textContent = "Adding…";
+    try {
+      const song = await songFromLink(text);
+      if (!picked.some((s) => store.songKey(s) === store.songKey(song))) picked.push(song);
+      if (input.value.trim() === text) input.value = "";
+      draw();
+      return true;
+    } catch (e) {
+      note.textContent = e.name === "TimeoutError" || e instanceof TypeError ? "Couldn't reach the server. Check your connection." : e.message; note.hidden = false;
+      return false;
+    } finally { add.disabled = false; add.textContent = "Add"; }
+  }
+  return { take, box: el("div", { className: "linkadder" }, el("label", { htmlFor: "playlist-link" }, "Add songs from YouTube (optional)"), el("div", { className: "mailrow" }, input, add), note, list) };
 }

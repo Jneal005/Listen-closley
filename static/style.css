@@ -373,6 +373,12 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 .lyrictools .outline { min-height: 44px; padding: .45rem 1rem; }
 .tap { display: grid; gap: .1rem; width: min(100%, 34rem); min-height: 6rem; border-radius: 26px; font-weight: 600; touch-action: manipulation; }
 .tap strong { font-size: 1.35rem; font-weight: 750; line-height: 1.2; }
+.linkadder { flex: 1 1 100%; display: grid; gap: .5rem; margin: .5rem 0; }
+.linkadder label { font-weight: 600; }
+.linkadder .rows li { display: flex; align-items: center; gap: .8rem; }
+.linkadder .rows li > span { flex: 1; min-width: 0; }
+.linkadder .rows .soft { display: block; }
+.linkadder .rows .art { width: 2.75rem; flex: none; }
 .fromlink { margin-top: 1rem; justify-items: stretch; }
 .wordsform { margin-top: 1rem; justify-items: stretch; }
 textarea { width: 100%; padding: .8rem .9rem; border: 1.5px solid var(--line); border-radius: 14px; background: var(--ground); resize: vertical; }
