@@ -177,7 +177,8 @@ def test_covers_play_and_text_opens(page):
     page.evaluate("location.hash = '#playlist-5'")
     page.get_by_role("button", name="Play Two by Ann").click()
     expect(now).to_have_text("Two")
-    expect(rest).to_have_count(1)  # the rest of the list follows
+    expect(rest).to_have_count(3)  # the whole list, with this song marked
+    expect(page.locator("#rest .playing b")).to_have_text("Two")
     expect(page.locator(".tracklist .playing b")).to_have_text("Two")
     page.locator(".tracklist").get_by_role("button", name="Pause Two by Ann").click()
     expect(page.locator("body")).to_have_attribute("data-sound", "off")
@@ -663,4 +664,31 @@ def test_tabs_stay_in_reach(page, phone):
     tab.click(timeout=2000)  # nothing lies over it
     expect(page.locator("#view-charts")).to_be_visible()
     assert page.evaluate("scrollY") == 0
+    assert page.problems == []
+
+
+@pytest.mark.parametrize("how", ["Play", "Shuffle"])
+def test_up_next_keeps_its_order(page, how):
+    page = page(playlists=playlist(*[f"Song {i}" for i in range(30)]))
+    page.evaluate("location.hash = '#playlist-5'")
+    page.locator("#view-playlist").get_by_role("button", name=how, exact=True).click()
+    queue, now, marked = page.locator("#rest .queue"), page.locator("#now b"), page.locator("#rest .playing b")
+    order = queue.locator("b").all_text_contents()
+    assert len(order) == 30 and (how == "Shuffle") == (order != [f"Song {i}" for i in range(30)])
+    for i in (6, 2, 20):
+        queue.locator(".open").nth(i).scroll_into_view_if_needed()
+        y = queue.evaluate("(q) => q.scrollTop")
+        queue.locator(".open").nth(i).click()
+        expect(now).to_have_text(order[i])
+        expect(marked).to_have_text(order[i])
+        assert queue.locator("b").all_text_contents() == order
+        assert abs(queue.evaluate("(q) => q.scrollTop") - y) < 2  # and it doesn't jump
+    page.get_by_role("button", name="Next song").click()
+    expect(now).to_have_text(order[21])
+    page.wait_for_function("() => { const q = document.querySelector('.queue').getBoundingClientRect(), r = document.querySelector('.queue .playing').getBoundingClientRect(); return r.top >= q.top && r.bottom <= q.bottom; }")
+    page.get_by_role("button", name=f"Remove {order[0]} from the queue", exact=True).click()
+    expect(queue.locator("li")).to_have_count(29)
+    expect(marked).to_have_text(order[21])
+    page.get_by_role("button", name="Previous song").click()
+    expect(now).to_have_text(order[20])
     assert page.problems == []

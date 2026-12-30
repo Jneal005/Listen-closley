@@ -308,10 +308,14 @@ function drawNow() {
   }
 }
 
+let drawn = null; // the song the list was last drawn for
 function drawRest() {
   if (!current()) return $("rest").replaceChildren();
   const coming = queue.slice(at + 1), how = way();
   const pick = (value) => el("label", {}, el("input", { type: "radio", name: "playwith", value, checked: how === value, on: { change: () => { store.set("playWith", value); clearStage(); play(at); } } }), el("span", {}, WAYS[value]));
+  // The list stays put when a song in it is pressed. When another song starts by itself, it comes into view.
+  const scroller = getComputedStyle($("rest")).overflowY === "auto" ? $("rest") : $("player");
+  const old = $("rest").querySelector(".queue"), y = old?.scrollTop ?? 0, panel = scroller.scrollTop, held = old ? [...old.querySelectorAll(".open")].indexOf(document.activeElement) : -1;
   $("rest").replaceChildren(...[
     how === "preview" && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; } } }),
    el("button", { type: "button", className: "auto", role: "switch", "aria-checked": String(store.settings.autoplay && how !== "apple"), disabled: how === "apple", on: { click: (e) => {
@@ -325,10 +329,14 @@ function drawRest() {
       round("shuffle", "Shuffle what's next", () => { queue = [...queue.slice(0, at + 1), ...mix(queue.slice(at + 1))]; drawAll(); }, { disabled: coming.length < 2 }),
       round("repeat", "Repeat the list", () => { repeat = !repeat; drawAll(); }, { "aria-pressed": String(repeat) }),
       round("close", "Close the player", close)),
-    coming.length ? el("ol", { className: "rows" }, coming.slice(0, 50).map((s, i) => el("li", {},
-      el("button", { type: "button", className: "open whole", on: { click: () => play(at + 1 + i) } }, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist))),
-      round("close", `Remove ${s.title} from the queue`, () => { queue.splice(at + 1 + i, 1); drawAll(); }))))
-      : el("p", { className: "soft" }, "Nothing else in the queue."),
-    coming.length > 50 && el("p", { className: "soft" }, `And ${coming.length - 50} more.`),
+    el("ol", { className: "rows queue", "aria-label": "Songs in the queue" }, queue.map((s, i) => el("li", { className: i === at ? "playing" : "" },
+      el("button", { type: "button", className: "open whole", "aria-current": String(i === at), on: { click: () => { if (i !== at) play(i); else toggle(); } } }, art(s), el("span", {}, el("b", {}, s.title), el("span", { className: "soft" }, s.artist))),
+      i !== at && round("close", `Remove ${s.title} from the queue`, () => { queue.splice(i, 1); if (i < at) at--; drawAll(); })))),
   ].filter(Boolean));
+  const rows = $("rest").querySelector(".queue"), row = rows.children[at];
+  rows.scrollTop = y;
+  scroller.scrollTop = panel;
+  if (held >= 0) rows.querySelectorAll(".open")[held]?.focus({ preventScroll: true });
+  else if (drawn !== current()) rows.scrollTop = row.offsetTop - 12;
+  drawn = current();
 }

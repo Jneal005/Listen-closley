@@ -253,15 +253,15 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 .what b, .what .soft { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .what b { font-weight: 650; }
 .icon-thumbdown { transform: rotate(180deg); }
-.keep { display: none; flex-wrap: wrap; gap: .4rem; }
-.keep .outline { flex: 1 1 auto; gap: .45rem; min-height: 44px; padding: .4rem .6rem; border-color: var(--line); font-size: .92rem; white-space: nowrap; }
+.keep { display: none; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+.keep .outline { flex-direction: column; gap: .2rem; min-height: 54px; padding: .4rem .2rem; border-color: var(--line); font-size: .8rem; white-space: nowrap; }
 .keep .outline:hover { border-color: var(--ink); }
 .keep .icon { width: 1.3rem; height: 1.3rem; }
 .keep [aria-pressed=true] .icon { color: var(--coral); }
 .keep [aria-pressed=true]:not([aria-label=Lyrics]) path { fill: currentColor; }
 .rows .rate { width: 40px; }
 .player-open #now { flex-wrap: wrap; row-gap: .6rem; }
-.player-open .keep { display: flex; order: 1; flex-basis: 100%; padding-right: .5rem; }
+.player-open .keep { display: grid; order: 1; flex-basis: 100%; padding-right: .5rem; }
 .controls { display: flex; align-items: center; flex: none; }
 .controls .round { width: 44px; height: 44px; color: var(--ink); }
 .controls .icon path { fill: currentColor; }
@@ -283,6 +283,8 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 .auto[aria-checked=true] i::before { transform: translateX(1.3rem); background: var(--on); }
 .auto:disabled { opacity: .5; cursor: default; }
 #seek { width: 100%; accent-color: var(--coral); display: block; min-height: 32px; }
+.queue { position: relative; max-height: max(18rem, 55dvh); overflow-y: auto; }
+.queue .playing { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 14px; }
 .nexthead { display: flex; align-items: center; margin-top: .75rem; }
 .nexthead h2 { flex: 1; font-size: 1.15rem; font-weight: 700; }
 .has-player { padding-bottom: calc(6.5rem + var(--player, 0px) + env(safe-area-inset-bottom)); }
@@ -409,9 +411,15 @@ main > section:not([hidden]) { animation: rise .55s cubic-bezier(.2, .8, .3, 1) 
   .has-player.player-open { overflow: visible; }
   .has-player #toast, .has-player.player-open #toast, .has-stage #toast { top: auto; bottom: 2rem; left: calc((100vw - var(--side)) / 2); max-width: calc(100vw - var(--side) - 2rem); }
   #player { inset: 0 0 0 auto; width: var(--side); max-height: none; border: 0; border-left: 1px solid var(--line); }
-  #player #rest { display: block; flex: 1; padding: .25rem 1.25rem 1.25rem; }
+  #player { overflow-y: auto; }
+  #player #rest { display: block; flex: none; overflow: visible; padding: .25rem 1.25rem 1.25rem; }
+  #now { flex: none; }
+  /* the video stays in view while the rest scrolls */
+  #playerhead { position: sticky; top: 0; z-index: 1; flex: none; background: var(--panel); }
+  #stage { position: sticky; top: 3.25rem; z-index: 1; flex: none; background: var(--panel); }
+  .player-small #stage { position: static; }
   #now { flex-direction: column; align-items: stretch; gap: .75rem; padding: 1.25rem; }
-  .keep, .player-open .keep { display: flex; order: 0; flex-basis: auto; padding: 0; }
+  .keep, .player-open .keep { display: grid; order: 0; flex-basis: auto; padding: 0; }
   .player-open #now { flex-wrap: nowrap; }
   .what { grid-template-columns: 1fr; }
   .what .art { font-size: 6rem; }
