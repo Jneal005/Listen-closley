@@ -13,7 +13,7 @@ import { watch } from "./fillin.js";
 import { startAccount, lookAgain } from "./account.js";
 import { startSuggestions } from "./suggestions.js";
 import { startUpdates } from "./update.js";
-import { drawAdd } from "./install.js";
+import { drawAdd, micSteps } from "./install.js";
 import { showLyrics } from "./lyrics.js";
 import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent, queueSong } from "./player.js";
@@ -223,7 +223,9 @@ async function start() {
       if (await send(clip, tries > 0) !== "again") return;
     }
   } catch (err) {
-    showProblem(err instanceof MicError ? err.message : "Something went wrong. Reload the page and try again.");
+    if (err.code === "denied") show(el("h2", {}, "The microphone is blocked"), el("p", {}, "Listen can't hear anything until your device allows it."),
+      el("ol", { className: "steps" }, micSteps().map((words) => el("li", {}, el("span", {}, words)))), button("Try again", start));
+    else showProblem(err instanceof MicError ? err.message : "Something went wrong. Reload the page and try again.");
   } finally {
     abort = null;
     setState("idle");

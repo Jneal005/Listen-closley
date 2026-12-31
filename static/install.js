@@ -30,6 +30,17 @@ export async function add() {
   try { asked.prompt(); await asked.userChoice; } catch { showSteps(); }
 }
 
+/** How to allow a blocked microphone here. A home screen app has no address bar, so the way there differs. */
+export function micSteps() {
+  if (apple) return [
+    ...(installed() ? ["Close Listen all the way: open the app switcher and swipe Listen up. Then open it again, press the big button, and choose Allow if you're asked."]
+      : ["Press the page button at the side of the web address, then the three dots or Website Settings, and set Microphone to Allow. Then try again."]),
+    "Still blocked? Open the iPhone's Settings app, then Apps, Safari, Microphone, and choose Ask or Allow. On older iPhones, Safari is in the main Settings list.",
+    installed() ? "Close Listen all the way again and open it. If it's still blocked, use Listen in Safari." : "Come back here and reload the page."];
+  if (/Android/.test(UA) && installed()) return ["Press and hold the Listen icon on your home screen, then press App info.", "Press Permissions, Microphone, and choose Allow.", "Open Listen again and press the big button."];
+  return ["Press the icon next to the web address.", /Android/.test(UA) ? "Press Permissions, and turn the microphone on." : "Allow the microphone for this page.", "Try again."];
+}
+
 /** The button on the Listen screen, for phones that don't have the app yet. */
 export function drawAdd() {
   const box = $("addhome");

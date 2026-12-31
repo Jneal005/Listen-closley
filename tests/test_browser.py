@@ -140,6 +140,37 @@ def test_microphone_blocked(open_page):
     shot(page, "6-blocked")
 
 
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1"
+
+
+@pytest.mark.parametrize("home", [True, False])
+def test_microphone_on_an_iphone(open_page, home):
+    page = open_page("clean")
+    # An iPhone refuses the microphone while its sound is set up for music, and for a moment after.
+    page.add_init_script("""Object.defineProperty(navigator, "userAgent", { value: "%s" }); Object.defineProperty(navigator, "standalone", { value: %s });
+        self.types = []; self.tries = 0; self.refuse = 1; let type = "auto";
+        Object.defineProperty(navigator, "audioSession", { value: { get type() { return type; }, set type(v) { type = v; types.push(v); } } });
+        const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = async (c) => { tries++; if (type !== "play-and-record" || tries <= refuse) throw new DOMException("No AVAudioSessionCaptureDevice", "NotAllowedError"); return real(c); };""" % (IPHONE, str(home).lower()))
+    page.reload()
+    page.click("#listen-button")
+    sync_api.expect(page.locator("#hint")).to_contain_text("Press again to cancel", timeout=5000)
+    page.click("#listen-button")
+    sync_api.expect(page.locator("#label")).to_have_text("Tap to listen")
+    page.wait_for_function("() => types.join() === 'play-and-record,auto'")  # handed back for the music
+    # Really blocked: the steps fit where Listen is open.
+    page.evaluate("() => { self.refuse = 99; }")
+    page.click("#listen-button")
+    result = page.locator("#result")
+    sync_api.expect(result).to_contain_text("The microphone is blocked")
+    sync_api.expect(result).to_contain_text("Apps, Safari, Microphone")
+    if home: sync_api.expect(result).not_to_contain_text("address")
+    else: sync_api.expect(result).to_contain_text("address")
+    page.wait_for_timeout(500)
+    shot(page, f"90-mic-{home}")
+    assert page.problems == []
+
+
 def test_cancel_sends_nothing(open_page):
     page = open_page("clean")
     calls = []

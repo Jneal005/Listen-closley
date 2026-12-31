@@ -163,8 +163,6 @@ export function restart() { seek(0); if (!playing) toggle(); }
 function playPreview(song, mine) {
   if (!song.preview_url) return skip(song, "There's no preview.");
   audio.src = song.preview_url;
-  // Says this is music, so an iPhone keeps it going with the screen locked and the ring switch on silent.
-  if (navigator.audioSession) try { navigator.audioSession.type = "playback"; } catch { /* it plays all the same */ }
   // In the background a phone allows no pause between songs, so the next one is looked up now.
   const after = queue[at + 1];
   if (after && !after.preview_url && !after.instrumental && !after.lyrics) fillIn(after);

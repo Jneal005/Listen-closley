@@ -11,7 +11,7 @@ function explain(err) {
   switch (err?.name) {
     case "NotAllowedError":
     case "SecurityError":
-      return new MicError("denied", "The microphone is blocked for this page. Open the site settings next to the web address, allow the microphone, then try again.");
+      return new MicError("denied", "The microphone is blocked.");
     case "NotFoundError":
       return new MicError("missing", "No microphone was found. Plug one in or turn it on, then try again.");
     case "NotReadableError":
@@ -25,17 +25,17 @@ export async function record({ seconds, onLevel, onStart, signal }) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new MicError("insecure", "Browsers only allow the microphone on a secure address. Open this page with a link that starts with https://.");
   }
-  if (navigator.audioSession) try { navigator.audioSession.type = "auto"; } catch { /* the microphone works all the same */ } // the player may have asked for sound only
+  // An iPhone that's set up for playing music refuses the microphone, whatever the person allowed.
+  // So ask for sound both ways first, and hand it back when the recording ends.
+  const session = (type) => { if (navigator.audioSession) try { navigator.audioSession.type = type; } catch { /* older phones decide by themselves */ } };
+  session("play-and-record");
   // Created right away because iPhones require it to happen inside the tap.
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   let stream;
   try {
     ctx.resume();
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        // Call-quality filters treat music as background noise, so turn them off.
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
-      });
+      stream = await openMicrophone();
     } catch (err) { throw explain(err); }
     if (signal.aborted) return null;
     const source = ctx.createMediaStreamSource(stream);
@@ -46,6 +46,21 @@ export async function record({ seconds, onLevel, onStart, signal }) {
   } finally {
     stream?.getTracks().forEach((t) => t.stop());
     ctx.close().catch(() => {});
+    session("auto");
+  }
+}
+
+async function openMicrophone() {
+  const ask = () => navigator.mediaDevices.getUserMedia({
+    // Call-quality filters treat music as background noise, so turn them off.
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+  });
+  const asked = performance.now();
+  try { return await ask(); } catch (err) {
+    // Refused faster than anyone can press a button: on an iPhone the sound may still have been switching over.
+    if (!navigator.audioSession || err.name !== "NotAllowedError" || performance.now() - asked > 400) throw err;
+    await new Promise((r) => setTimeout(r, 300));
+    return ask();
   }
 }
 
