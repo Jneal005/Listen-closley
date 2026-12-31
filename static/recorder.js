@@ -25,6 +25,7 @@ export async function record({ seconds, onLevel, onStart, signal }) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new MicError("insecure", "Browsers only allow the microphone on a secure address. Open this page with a link that starts with https://.");
   }
+  if (navigator.audioSession) try { navigator.audioSession.type = "auto"; } catch { /* the microphone works all the same */ } // the player may have asked for sound only
   // Created right away because iPhones require it to happen inside the tap.
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   let stream;

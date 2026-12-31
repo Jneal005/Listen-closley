@@ -629,6 +629,30 @@ def test_the_phone_player_is_small(page, width, height):
     assert page.evaluate("document.documentElement.scrollWidth") <= width and page.problems == []
 
 
+def test_previews_carry_on_with_the_screen_off(page):
+    page = page(phone=True, seconds=1.2, playlists=[{"id": 5, "name": "Road trip", "at": 1, "songs": [song("One"), song("Two", preview=False), song("Three")]}], settings={"playWith": "preview"})
+    asked = []
+    def details(r):
+        asked.append(r.request.url)
+        r.fulfill(json={"song": song("Two"), "more": []})
+    page.route("**/api/song?*", details)
+    page.evaluate("""() => { self.acts = {}; const set = navigator.mediaSession.setActionHandler; navigator.mediaSession.setActionHandler = (n, f) => { acts[n] = f; set.call(navigator.mediaSession, n, f); };
+        import('/player.js').then((m) => m.mountPlayer()); }""")
+    page.wait_for_function("() => self.acts?.seekto")
+    page.evaluate("location.hash = '#playlist-5'")
+    page.locator("#view-playlist").get_by_role("button", name="Play", exact=True).click()
+    playing = "(t) => navigator.mediaSession.metadata?.title === t && navigator.mediaSession.playbackState === 'playing'"
+    page.wait_for_function(playing, arg="One")
+    page.wait_for_function("() => true"); assert len(asked) == 1  # the next one is looked up while this one plays
+    # The phone is locked: the page is hidden and draws no more frames.
+    page.evaluate("() => { Object.defineProperty(document, 'hidden', { value: true }); Object.defineProperty(document, 'visibilityState', { value: 'hidden' }); self.requestAnimationFrame = () => 0; document.dispatchEvent(new Event('visibilitychange')); }")
+    page.wait_for_function(playing, arg="Two", polling=100); page.wait_for_function(playing, arg="Three", polling=100)
+    page.evaluate("acts.pause()"); page.wait_for_function("() => navigator.mediaSession.playbackState === 'paused'", polling=100)
+    page.evaluate("acts.play()"); page.wait_for_function("() => navigator.mediaSession.playbackState === 'playing'", polling=100)
+    page.evaluate("acts.previoustrack()"); page.wait_for_function(playing, arg="Two", polling=100)
+    assert page.problems == []
+
+
 def test_thumbs_steer_discover(page):
     page = page(playlists=[], found_songs=[{"id": "1", "at": 1, "mode": "listen", "fav": True, "times": 1, "song": song("Fav", "Ann")}])
     page.route("**/api/artist?*", lambda r: r.fulfill(json={"id": 44984 if "Miles" in r.request.url else 7, "name": "Miles" if "Miles" in r.request.url else "Ann", "genre": "Pop",

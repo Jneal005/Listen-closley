@@ -151,6 +151,11 @@ export function restart() { seek(0); if (!playing) toggle(); }
 function playPreview(song, mine) {
   if (!song.preview_url) return skip(song, "There's no preview.");
   audio.src = song.preview_url;
+  // Says this is music, so an iPhone keeps it going with the screen locked and the ring switch on silent.
+  if (navigator.audioSession) try { navigator.audioSession.type = "playback"; } catch { /* it plays all the same */ }
+  // In the background a phone allows no pause between songs, so the next one is looked up now.
+  const after = queue[at + 1];
+  if (after && !after.preview_url && !after.instrumental && !after.lyrics) fillIn(after);
   audio.play().then(() => { misses = 0; store.addPlayed(song); }).catch((e) => {
     if (turn !== mine || e.name === "AbortError" || e.name === "NotAllowedError") return; // the play button is there to press
     skip(song, "The preview couldn't be played.");
@@ -158,6 +163,11 @@ function playPreview(song, mine) {
 }
 audio.onplay = audio.onpause = () => { playing = !audio.paused; drawNow(); };
 audio.onended = ended;
+function whereItIs() { // for the lock screen's progress line
+  if (!navigator.mediaSession?.setPositionState || !(audio.duration > 0) || !Number.isFinite(audio.duration)) return;
+  try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: 1 }); } catch { /* not offered here */ }
+}
+audio.onseeked = audio.onloadedmetadata = whereItIs;
 audio.ontimeupdate = () => { const s = $("seek"); if (s && audio.duration) s.value = String((audio.currentTime / audio.duration) * 100); };
 
 // ---- YouTube ----
@@ -274,7 +284,8 @@ export function mountPlayer() {
   if ("mediaSession" in navigator) {
     const act = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* not offered here */ } };
     act("nexttrack", next); act("previoustrack", previous);
-    act("play", toggle); act("pause", pause);
+    act("play", () => { if (!playing) toggle(); }); act("pause", pause);
+    act("seekto", ({ seekTime }) => { if (position().how === "preview") audio.currentTime = seekTime; });
   }
   for (const type of ["librarychange", "viewchange"]) addEventListener(type, () => { if (current()) drawNow(); });
   drawAll();
@@ -314,7 +325,7 @@ function drawNow() {
       round("up", "Expand player", () => resize(false), { className: "round enlarge" }),
       round("list", "Up next", () => { document.body.classList.toggle("player-open"); drawNow(); }, { className: "round expand", "aria-expanded": String(document.body.classList.contains("player-open")) })));
   if (held) $("now").querySelector(`[aria-label="${/^(Play|Pause)$/.test(held) ? (playing ? "Pause" : "Play") : CSS.escape(held)}"]`)?.focus();
-  if ("mediaSession" in navigator && way() === "preview") {
+  if ("mediaSession" in navigator && position().how === "preview") { // also when a preview stands in for a missing video
     navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist, album: song.album ?? "", artwork: song.art_url ? [{ src: song.art_url }] : [] });
     navigator.mediaSession.playbackState = playing ? "playing" : "paused";
   }
