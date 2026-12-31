@@ -50,7 +50,7 @@ def open_page(site):
     with sync_api.sync_playwright() as p:
         browsers = []
 
-        def go(clip=None, allow=True, phone=True, dark=False):
+        def go(clip=None, allow=True, phone=True, dark=False, touch=False):
             args = ["--use-fake-device-for-media-stream"]
             if clip:
                 args.append(f"--use-file-for-fake-audio-capture={HERE / 'clips' / clip}.wav")
@@ -58,7 +58,7 @@ def open_page(site):
             browsers.append(b)
             ctx = b.new_context(
                 viewport={"width": 390, "height": 844} if phone else {"width": 1280, "height": 800},
-                color_scheme="dark" if dark else "light", permissions=["microphone"] if allow else [])
+                has_touch=touch, is_mobile=touch, color_scheme="dark" if dark else "light", permissions=["microphone"] if allow else [])
             page = ctx.new_page()
             page.problems = []
             page.on("pageerror", lambda e: page.problems.append(str(e)))

@@ -2,7 +2,7 @@
 import { suggestionPanel } from "./suggestions.js";
 import { updatePanel } from "./update.js";
 import { addPanel } from "./install.js";
-import { el, arrive, button, icon, songRow, moreButton, albumGrid, undoable, toast, failed } from "./ui.js";
+import { el, arrive, button, icon, songRow, moreButton, songButtons, tapPlays, albumGrid, undoable, toast, failed } from "./ui.js";
 import { playlistWall } from "./playlists.js";
 import { playButtons } from "./player.js";
 import { isLink, linkForm, showLink } from "./links.js";
@@ -68,7 +68,7 @@ function showSongs(root, open) {
       groups.has(g) ? groups.get(g).push(e) : groups.set(g, [e]);
     }
     rows.replaceChildren(...[...groups].map(([name, entries]) => el("section", {}, name && el("h3", {}, name),
-      el("ul", { className: "rows wide" }, entries.map((e) => songRow(e.song, open, { extra: el("div", { className: "moves" }, heart(e), moreButton(e.song)) }))))));
+      el("ul", { className: "rows wide" }, entries.map((e) => songRow(e.song, open, { extra: el("div", { className: "moves" }, heart(e), songButtons(e.song)) }))))));
     if (found.length > room) rows.append(button("Show more", () => { room += 400; fill(); }, "outline"));
     if (!found.length) rows.replaceChildren(el("p", { className: "soft" }, look.show === "fav" && !words ? "No favorites yet. Press the heart next to a song to add it." : "No songs match."));
   }
@@ -174,13 +174,14 @@ export function showSearch(root, links, q) {
   const input = el("input", { type: "search", id: "search-words", placeholder: "Song, artist, album or YouTube link", "aria-label": "Song, artist, album or YouTube link", value: last.q, required: true, maxLength: 500,
     on: { paste: () => setTimeout(() => { if (isLink(input.value.trim())) go(); }) } }); // a pasted link needs no button
   const go = () => { input.blur(); run(); if (last.q && !isLink(last.q)) store.addSearch(last.q); };
+  const play = (song) => dispatchEvent(new CustomEvent("playfrom", { detail: { song, list: [song] } }));
   const field = suggestBox(input, {
     country: chartCountry(), skip: isLink,
-    play: (song) => dispatchEvent(new CustomEvent("playfrom", { detail: { song, list: [song] } })),
+    play,
     pick: (item) => {
       if (item.kind === "words") return go();
       store.addSearch(item.text);
-      if (item.kind === "artist") links.openArtist({ id: item.id }); else links.openSong(item.song);
+      if (item.kind === "artist") links.openArtist({ id: item.id }); else if (tapPlays()) play(item.song); else links.openSong(item.song);
     },
   });
   const run = () => { last.q = input.value.trim(); kinds.hidden = isLink(last.q); if (!last.q) return; if (isLink(last.q)) showLink(body, last.q, links); else { body.asked = null; showSearchResults(body, last.q, last.kind, links); } };

@@ -41,8 +41,8 @@ self.onYouTubeIframeAPIReady();
 
 @pytest.fixture
 def page(open_page):  # noqa: F811
-    def go(phone=False, seconds=20, finder=False, **stored):
-        page = open_page(phone=phone)
+    def go(phone=False, seconds=20, finder=False, touch=False, **stored):
+        page = open_page(phone=phone, touch=touch)
         page.route("https://audio-ssl.itunes.apple.com/**", lambda r: r.fulfill(body=sound(seconds), content_type="audio/wav"))
         page.route("**/api/song?*", lambda r: r.fulfill(json={"song": None, "more": []}))
         page.route("https://www.youtube.com/iframe_api", lambda r: r.fulfill(body=FAKE_YOUTUBE, content_type="text/javascript"))
@@ -650,6 +650,41 @@ def test_previews_carry_on_with_the_screen_off(page):
     page.evaluate("acts.pause()"); page.wait_for_function("() => navigator.mediaSession.playbackState === 'paused'", polling=100)
     page.evaluate("acts.play()"); page.wait_for_function("() => navigator.mediaSession.playbackState === 'playing'", polling=100)
     page.evaluate("acts.previoustrack()"); page.wait_for_function(playing, arg="Two", polling=100)
+    assert page.problems == []
+
+
+def test_queue_button_and_one_tap_on_phones(page):
+    page = page(phone=True, touch=True, finder=True, playlists=playlist("One", "Two", "Three"), found_songs=[{"id": "1", "at": 1, "mode": "listen", "times": 1, "song": song("Saved")}])
+    page.route("**/api/youtube?*", lambda r: r.fulfill(json={"ids": ["video-" + r.request.url.split("title=")[1].split("&")[0]]}))
+    page.evaluate("location.hash = '#playlist-5'")
+    if os.getenv("SHOTS"): page.wait_for_timeout(600); page.screenshot(path=os.getenv("SHOTS") + "/80-rows.png")
+    page.locator("#view-playlist .tracklist .open").nth(1).tap()  # the name, not the cover
+    page.wait_for_function("() => self.videos?.at(-1) === 'video-Two' && fakeVideo.state === 1")
+    assert page.evaluate("location.hash") == "#playlist-5"
+    page.get_by_role("link", name="Library").click()
+    page.get_by_role("button", name="Add Saved to the queue").tap()
+    expect(page.locator("#toast")).to_contain_text('Added "Saved" to the queue.')
+    expect(page.locator(".queue li b")).to_have_text(["One", "Two", "Three", "Saved"])
+    page.wait_for_timeout(300); assert page.evaluate("self.videos.length") == 1  # what's playing isn't disturbed
+    page.get_by_role("button", name="More for Saved").tap()  # its page is still there
+    page.locator("#sheet").get_by_role("button", name="See song page").tap()
+    expect(page.locator("#view-song h2").first).to_have_text("Saved")
+    # The phone blocks the start: it says so, and the player's own button starts it.
+    page.evaluate("() => { fakeVideo.set(-1); fakeVideo.events.onAutoplayBlocked(); }")
+    expect(page.locator("#toast")).to_contain_text("one more press")
+    page.locator("#now").get_by_role("button", name="Play", exact=True).tap()
+    page.wait_for_function("() => fakeVideo.state === 1")
+    assert page.evaluate("self.videos.length") == 1 and page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert page.problems == []
+
+
+def test_a_name_opens_the_page_with_a_mouse(page):
+    page = page(playlists=playlist("One"))
+    page.evaluate("location.hash = '#playlist-5'")
+    page.locator("#view-playlist .tracklist .open").click()
+    expect(page.locator("#view-song h2").first).to_have_text("One")
+    page.get_by_role("button", name="Add One to the queue").first.click()  # nothing is on yet, so it starts
+    expect(page.locator("#now b")).to_have_text("One")
     assert page.problems == []
 
 

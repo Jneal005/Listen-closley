@@ -58,7 +58,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def headers(request: Request, call_next):
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' https: data:; media-src https://audio-ssl.itunes.apple.com; script-src 'self' https://www.youtube.com; "
+            "default-src 'self'; img-src 'self' https: data:; media-src data: https://audio-ssl.itunes.apple.com; script-src 'self' https://www.youtube.com; "
             "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://embed.music.apple.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
         response.headers["Referrer-Policy"] = "no-referrer"

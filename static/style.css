@@ -206,6 +206,8 @@ dt { color: var(--soft); }
 input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid var(--line); border-radius: 14px; background-color: var(--panel); }
 .moves { display: flex; flex: none; }
 .moves .round + .round { margin-left: -.4rem; }
+.rows li > .round + .round { margin-left: 0; }
+.rows li > .round:has(+ .round) { width: 40px; margin-right: 0; }
 .tracklist .open { grid-template-columns: 1fr auto; color: inherit; }
 .tracklist .open:disabled { cursor: default; }
 .tracklist .col, .heads { display: none; }

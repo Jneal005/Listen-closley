@@ -1,5 +1,5 @@
 // Playlists: the wall of them, one playlist's page, and the menu on every song.
-import { $, el, art, playArt, icon, button, backButton, songRow, moreButton, toast, undoable, failed } from "./ui.js";
+import { $, el, art, playArt, icon, button, backButton, songRow, queueButton, songButtons, tapPlays, toast, undoable, failed } from "./ui.js";
 import * as store from "./store.js";
 import { rate } from "./ratings.js";
 import { canStrip, playInstrumental } from "./instrumental.js";
@@ -26,13 +26,13 @@ export function playlistWall(root, openPlaylist) {
 }
 
 // The rows of a playlist: song, artist, album and time on laptops.
-export const trackList = (songs, { openSong, editing = false, extra = (s) => moreButton(s) }) => el("div", {},
+export const trackList = (songs, { openSong, editing = false, extra = songButtons }) => el("div", {},
   el("div", { className: "tracklist heads", "aria-hidden": "true" }, el("span", {}, "Song"), el("span", {}, "Artist"), el("span", {}, "Album"), el("span", {}, "Time")),
   el("ol", { className: "tracklist rows" }, songs.map((s, i) => el("li", {}, playArt(s),
-    el("button", { type: "button", className: "open", "aria-label": `${s.title} by ${s.artist}, see song page`, disabled: editing, on: { click: () => openSong(s) } },
+    el("button", { type: "button", className: "open", "aria-label": `${s.title} by ${s.artist}, ${tapPlays() ? "play" : "see song page"}`, disabled: editing, on: { click: () => openSong(s) } },
       el("span", { className: "song" }, el("b", {}, s.title), el("span", { className: "soft" }, s.artist)),
       el("span", { className: "soft col" }, s.artist), el("span", { className: "soft col" }, s.album ?? ""), el("span", { className: "soft time" }, s.seconds ? clock(s.seconds) : "")),
-    extra(s, i)))));
+    ...[extra(s, i)].flat()))));
 
 // ---- one playlist ----
 export function showPlaylist(root, id, { back, openSong }) {
@@ -48,7 +48,7 @@ export function showPlaylist(root, id, { back, openSong }) {
       el("button", { type: "button", className: "round", "data-up": "", "aria-label": `Move ${s.title} up`, disabled: i === 0, on: { click: () => move(i, -1) } }, icon("up")),
       el("button", { type: "button", className: "round", "data-down": "", "aria-label": `Move ${s.title} down`, disabled: i === p.songs.length - 1, on: { click: () => move(i, 1) } }, icon("down")),
       el("button", { type: "button", className: "round", "aria-label": `Remove ${s.title}`, on: { click: () => take(i) } }, icon("trash")))
-      : el("button", { type: "button", className: "round", "aria-label": `More for ${s.title}`, on: { click: () => songMenu([s], { openSong, remove: () => take(i) }) } }, icon("more"))) });
+      : [queueButton(s), el("button", { type: "button", className: "round", "aria-label": `More for ${s.title}`, on: { click: () => songMenu([s], { openSong, remove: () => take(i) }) } }, icon("more"))]) });
   }
 
   const results = el("div", { "aria-live": "polite" });
@@ -118,7 +118,7 @@ export function songMenu(songs, { openSong, remove } = {}) {
   sheet(song.title, el("p", { className: "soft" }, song.artist),
     item("play", "Play", done(() => playSongs(songs))),
     item("next", "Play next", done(() => queueSong(song, true))),
-    item("list", "Play last", done(() => queueSong(song, false))),
+    item("queue", "Add to queue", done(() => queueSong(song, false))),
     item("plus", "Add to a playlist", () => addToPlaylist(songs)),
     canStrip(song) && item("note", "Play an instrumental", done(() => playInstrumental(song))),
     item("thumbup", store.rating(song) > 0 ? "Take back thumbs up" : "More like this", done(() => rate(song, 1))),

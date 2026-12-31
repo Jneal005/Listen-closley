@@ -33,7 +33,7 @@ const PATHS = {
   back: "M15 5l-7 7 7 7",
   plus: "M12 5v14M5 12h14", check: "M5 12.500l4.500 4.500L19 7.500", close: "M6 6l12 12M18 6L6 18", more: "M5 12h.01M12 12h.01M19 12h.01",
   thumbup: THUMB, thumbdown: THUMB,
-  up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6", list: "M4 6h16M4 12h16M4 18h9", note: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+  queue: "M4 6h16M4 12h9M4 18h6M17.500 13.500v7M14 17h7", up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6", list: "M4 6h16M4 12h16M4 18h9", note: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   pause: "M8 5v14M16 5v14", next: "M5 5l10 7-10 7ZM19 5v14", previous: "M19 5L9 12l10 7ZM5 5v14",
   shuffle: "M3 7h4l9 10h5M3 17h4l3-3.300M13 10.300L16 7h5M18.500 4.500L21 7l-2.500 2.500M18.500 14.500L21 17l-2.500 2.500", repeat: "M4 12V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3M20 12v3a3 3 0 0 1-3 3H5M8 21l-3-3 3-3",
   play: "M8 5l11 7-11 7Z", stop: "M7 7h10v10H7Z",
@@ -80,13 +80,20 @@ export function shelf(title, songs, open) {
 // Opens the menu for a song: play it, queue it or add it to a playlist.
 export const moreButton = (song) => el("button", { type: "button", className: "round", "aria-label": `More for ${song.title}`, on: { click: () => dispatchEvent(new CustomEvent("songmenu", { detail: song })) } }, icon("more"));
 
+export const queueButton = (song) => el("button", { type: "button", className: "round", title: "Add to queue", "aria-label": `Add ${song.title} to the queue`, on: { click: () => dispatchEvent(new CustomEvent("queuesong", { detail: song })) } }, icon("queue"));
+export const songButtons = (song) => [queueButton(song), moreButton(song)];
+
+/** On phones and tablets held upright, pressing a song plays it. With a mouse, its name opens its page. */
+const touch = matchMedia("(max-width: 59.99rem) and (pointer: coarse)");
+export const tapPlays = () => touch.matches;
+
 export function songRow(song, open, { rank, when, note, extra } = {}) {
   const plain = extra === false; // not a song, such as an artist
   return el("li", {}, rank && el("span", { className: "rank" }, String(rank)),
     !plain && playArt(song),
     el("button", { type: "button", className: plain ? "open whole" : "open", on: { click: () => open(song) } }, plain && art(song),
       el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, [when, song.artist, note].filter(Boolean).join(", ")))),
-    extra === undefined ? moreButton(song) : extra);
+    ...(extra === undefined ? songButtons(song) : [extra]));
 }
 
 // A wall of album covers.

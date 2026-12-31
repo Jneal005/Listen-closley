@@ -64,7 +64,7 @@ export function playNow(song) {
 export function queueSong(song, soon) {
   if (at < 0) return playSongs([song]);
   queue.splice(soon ? at + 1 : queue.length, 0, { ...song });
-  toast(soon ? "Playing next." : "Added to the end of the queue.");
+  toast(soon ? `Playing "${song.title}" next.` : `Added "${song.title}" to the queue.`);
   drawRest();
 }
 export const playButtons = (songs) => el("div", { className: "playbuttons" },
@@ -72,10 +72,22 @@ export const playButtons = (songs) => el("div", { className: "playbuttons" },
   el("button", { type: "button", className: "outline", on: { click: () => playSongs(songs, 0, { shuffle: true }) } }, icon("shuffle"), "Shuffle"));
 
 // ---- playing ----
+// A phone only lets sound start from a press, and looking up a song takes longer than that. A moment
+// of silence played during the press opens the way for everything after it.
+const SILENCE = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAAC" + "AgICA".repeat(21) + "gA==";
+let primed = false;
+const silent = () => audio.src.startsWith("data:");
+function prime() {
+  if (primed) return;
+  primed = true;
+  audio.src = SILENCE;
+  audio.play().catch((e) => { if (e.name === "NotAllowedError") primed = false; });
+}
 async function play(i) {
   const mine = (turn = Symbol()), song = queue[(at = i)];
   dispatchEvent(new Event("playerstart"));
   audio.pause();
+  prime();
   playing = false;
   drawAll();
   const how = song.instrumental || song.lyrics ? "youtube" : way(); // only YouTube has these
@@ -125,8 +137,8 @@ export function pause() {
 }
 export function toggle() {
   if (playing) return pause();
-  if (audio.src && audio.src === current()?.preview_url && !audio.ended) return audio.play().catch(() => {});
-  if (video?.getPlayerState?.() === 2) return video.playVideo();
+  if (position().how === "preview" && audio.src && audio.src === current()?.preview_url && !audio.ended) return audio.play().catch(() => {});
+  if ([-1, 2, 5].includes(video?.getPlayerState?.())) return video.playVideo(); // paused, or never allowed to start
   play(at);
 }
 function close() {
@@ -161,10 +173,10 @@ function playPreview(song, mine) {
     skip(song, "The preview couldn't be played.");
   });
 }
-audio.onplay = audio.onpause = () => { playing = !audio.paused; drawNow(); };
-audio.onended = ended;
+audio.onplay = audio.onpause = () => { if (silent()) return; playing = !audio.paused; drawNow(); };
+audio.onended = () => { if (!silent()) ended(); };
 function whereItIs() { // for the lock screen's progress line
-  if (!navigator.mediaSession?.setPositionState || !(audio.duration > 0) || !Number.isFinite(audio.duration)) return;
+  if (silent() || !navigator.mediaSession?.setPositionState || !(audio.duration > 0) || !Number.isFinite(audio.duration)) return;
   try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: 1 }); } catch { /* not offered here */ }
 }
 audio.onseeked = audio.onloadedmetadata = whereItIs;
@@ -213,7 +225,12 @@ async function playYouTube(song, mine) {
     youtubeScript().then(() => {
       if (!frame.isConnected) return;
       const mineToo = new self.YT.Player(frame, { events: {
-        onReady: () => { if (frame.isConnected) video = Object.assign(mineToo, { on }); },
+        onReady: () => {
+          if (!frame.isConnected) return;
+          video = Object.assign(mineToo, { on });
+          setTimeout(() => { if (video === mineToo && [-1, 5].includes(mineToo.getPlayerState?.())) mineToo.playVideo?.(); }, 1200); // some phones need to be asked again
+        },
+        onAutoplayBlocked: () => { if (!frame.isConnected) return; playing = false; drawNow(); toast("Your phone wants one more press this time. Press play, and the next songs start by themselves."); },
         onError: () => on.broken(),
         onStateChange: ({ data }) => {
           if (!frame.isConnected) return;

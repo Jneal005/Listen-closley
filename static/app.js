@@ -1,7 +1,7 @@
 import { record, MicError } from "./recorder.js";
 import { mountLogo, playLogo, feedLogo } from "./logo.js";
 import { drawSphere } from "./sphere.js";
-import { $, el, arrive, button, icon, shelf, songRow, toast } from "./ui.js";
+import { $, el, arrive, button, icon, shelf, songRow, tapPlays, toast } from "./ui.js";
 import * as store from "./store.js";
 import { loadConfig, albumPage, identify, passcode, topSongs } from "./api.js";
 import { showSong, stopPreview, key } from "./song.js";
@@ -16,7 +16,7 @@ import { startUpdates } from "./update.js";
 import { drawAdd } from "./install.js";
 import { showLyrics } from "./lyrics.js";
 import { showDiscover } from "./discover.js";
-import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent } from "./player.js";
+import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent, queueSong } from "./player.js";
 import { showPlaylist, songMenu, addToPlaylist } from "./playlists.js";
 import { showArtist, showAlbum } from "./catalog.js";
 
@@ -128,6 +128,14 @@ drawThemeButton();
 // ---- the player and song menus ----
 mountPlayer();
 addEventListener("songmenu", (e) => songMenu([e.detail], { openSong }));
+addEventListener("queuesong", (e) => queueSong(e.detail, false));
+// Where a press should play: the whole row does what its cover does.
+document.addEventListener("click", (e) => {
+  const name = tapPlays() && e.target.closest?.("li > .open"), cover = name && !name.disabled && name.parentNode.querySelector(":scope > .play");
+  if (!cover?.song) return; // albums, artists and playlists still open
+  e.preventDefault(); e.stopPropagation();
+  cover.click();
+}, true);
 addEventListener("addsong", (e) => addToPlaylist([e.detail]));
 addEventListener("playerlike", () => { // the page behind shows the same heart
   const { view } = document.body.dataset;
