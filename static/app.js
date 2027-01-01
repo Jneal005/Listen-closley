@@ -20,6 +20,7 @@ import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent, queueSong } from "./player.js";
 import { showPlaylist, songMenu, addToPlaylist } from "./playlists.js";
 import { showPerson, showShared } from "./people.js";
+import { showTogether, openTogether } from "./together.js";
 import { showArtist, showAlbum } from "./catalog.js";
 
 const TEXT = {
@@ -64,12 +65,12 @@ function visit(hash, data) {
 function go() {
   const here = history.state ?? {}, [, name, id] = location.hash.match(/^#([a-z]+)(?:-([\w-]+))?$/) ?? [];
   const who = id ? { id } : here.artist;
-  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist" || name === "person" || name === "shared") && id) || name === "lyrics" || name === "import" || (name === "mix" && (id || here.mix)) ? name : "listen";
+  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist" || name === "person" || name === "shared") && id) || name === "lyrics" || name === "import" || name === "together" || (name === "mix" && (id || here.mix)) ? name : "listen";
   stopPreview();
   if ($("sheet").open) $("sheet").close();
   arrive();
   document.body.dataset.view = view;
-  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "person", "shared", "lyrics", "import"]) $(`view-${part}`).hidden = part !== view;
+  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "person", "shared", "together", "lyrics", "import"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   const root = $(`view-${view}`), back = here.inside ? links.back : () => { location.hash = "#listen"; };
   if (view === "listen") { drawAdd(); showLatest(); showPopular(); draw(); }
@@ -88,6 +89,7 @@ function go() {
   if (view === "mix") showMix(root, id, id ? null : here.mix, chartCountry(), { ...links, back: here.inside ? links.back : () => { location.hash = "#discover"; } });
   if (view === "person") showPerson(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#search"; } });
   if (view === "shared") showShared(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#library"; } });
+  if (view === "together") showTogether(root, id, { back });
   if (view === "song") { root.dataset.song = key(here.song); showSong(root, here.song, { ...links, open: openSong, back }); }
   scrollTo(0, 0);
   if (here.y) returnTo(here.y, performance.now() + 2500);
@@ -153,6 +155,7 @@ addEventListener("openlyrics", () => {
   document.body.classList.remove("player-open");
   if (document.body.dataset.view === "lyrics") (history.state?.inside ? links.back : () => { location.hash = "#listen"; })(); else visit("#lyrics", {});
 });
+addEventListener("opentogether", () => { document.body.classList.remove("player-open"); if (document.body.dataset.view !== "together") visit("#together", {}); });
 addEventListener("playerstart", stopPreview); // one sound at a time
 addEventListener("previewstart", pause);
 const redraw = () => { if (document.body.dataset.view === "playlist") $("view-playlist").redraw?.(); };
@@ -355,7 +358,8 @@ addEventListener("accountchange", () => {
   const { view } = document.body.dataset, now = `${me.id} ${me.known} ${me.profile?.username}`;
   if (now === whose) return;
   whose = now;
-  if (view === "person" || view === "shared") go();
+  if (view === "person" || view === "shared" || view === "together") go();
+  openTogether();
   if (view === "search" && document.querySelector("[name=kind]:checked")?.value === "people") showSearch($("view-search"), links);
   if (view === "library" && !document.querySelector("#view-library input:focus")) showLibrary($("view-library"), links);
 });

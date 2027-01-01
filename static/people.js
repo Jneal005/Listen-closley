@@ -11,10 +11,10 @@ const tell = () => dispatchEvent(new Event("accountchange"));
 export function avatar({ username = "", picture }, className = "") {
   return el("span", { className: `avatar ${className}`, "aria-hidden": "true" }, picture ? el("img", { src: picture, alt: "" }) : (username[0] ?? "?").toUpperCase());
 }
-const toSettings = (text) => el("a", { href: "#settings", className: "solid", on: { click: () => $("sheet").close() } }, text);
+export const toSettings = (text) => el("a", { href: "#settings", className: "solid", on: { click: () => $("sheet").close() } }, text);
 /** What to show instead of other people's things when this browser isn't signed in, or null. */
-const closed = () => (me.id ? null : !me.known ? el("p", { className: "soft" }, "One moment…")
-  : el("div", { className: "panel" }, el("h3", {}, "Sign in to see other people"), el("p", {}, "Profiles and sharing are for people with an account."), toSettings("Go to Settings")));
+export const closed = (title = "Sign in to see other people") => (me.id ? null : !me.known ? el("p", { className: "soft" }, "One moment…")
+  : el("div", { className: "panel" }, el("h3", {}, title), el("p", {}, "Profiles and sharing are for people with an account."), toSettings("Go to Settings")));
 
 // ---- your own profile, in Settings ----
 const SEEN = "Other people who are signed in can find your username and see your picture, your library and your playlists, with their names and descriptions.";
@@ -144,7 +144,7 @@ export async function showPerson(root, id, { back, openSong, openPerson }) {
   }
   root.replaceChildren(...page.filter(Boolean));
 }
-async function copy(text) { try { await navigator.clipboard.writeText(text); toast("Link copied. It works for people who are signed in."); } catch { toast(text); } }
+export async function copy(text) { try { await navigator.clipboard.writeText(text); toast("Link copied. It works for people who are signed in."); } catch { toast(text); } }
 function keepAway(p, back) {
   const run = (job, words, then) => async () => { try { await job(); $("sheet").close(); toast(words); then?.(); } catch (e) { toast(said(e)); } };
   const why = el("input", { type: "text", id: "why", maxLength: 300, placeholder: "What's wrong? (optional)", "aria-label": "What's wrong?" });
@@ -223,28 +223,30 @@ export function shareSheet(what, link) {
   if (!me.id) return sheet(`Share "${name}"`, el("p", {}, "Sign in to share this with other people on Listen."), toSettings("Go to Settings"), other);
   if (!me.profile) return sheet(`Share "${name}"`, el("p", {}, "Pick a username first, so people know who it's from."), toSettings("Pick a username"), other);
   if (!songs.length || songs.length > 1000) return toast(songs.length ? "A playlist can be shared with up to 1,000 songs." : "Add some songs to this playlist first.");
-  const list = el("ul", { className: "peoplelist", "aria-live": "polite" }), sent = new Set();
-  const send = (p) => async (e) => {
+  const picker = peoplePicker("Send", async (p) => {
+    await people.give({ to: p.username, kind: what.song ? "song" : "playlist", name, note: what.note ?? "", songs: songs.map(store.keep) });
+    toast(`Shared with @${p.username}.`);
+  }, "Sent");
+  sheet(`Share "${name}"`, el("p", { className: "soft" }, what.song ? "It shows up under Library, Playlists, Shared with you." : `They get a copy with ${count(songs.length)}, as it is now.`), picker, other);
+}
+/** A box to find people in, with a button for each. `send` may throw. */
+export function peoplePicker(verb, send, done) {
+  const list = el("ul", { className: "peoplelist", "aria-live": "polite" }), sent = new Set(), note = el("p", { role: "alert", hidden: true });
+  const press = (p) => async (e) => {
     const b = e.currentTarget;
-    b.disabled = true; b.textContent = "Sending…";
-    try {
-      await people.give({ to: p.username, kind: what.song ? "song" : "playlist", name, note: what.note ?? "", songs: songs.map(store.keep) });
-      sent.add(p.username); b.textContent = "Sent";
-      store.metPerson(p.username);
-      toast(`Shared with @${p.username}.`);
-    } catch (err) { b.disabled = false; b.textContent = "Send"; note.textContent = said(err); note.hidden = false; }
+    b.disabled = true; note.hidden = true;
+    try { await send(p); sent.add(p.username); store.metPerson(p.username); b.textContent = done; } catch (err) { b.disabled = false; note.textContent = said(err); note.hidden = false; }
   };
-  const note = el("p", { role: "alert", hidden: true });
-  const show = (found, none) => list.replaceChildren(...(found.length ? found.map((p) => personRow(p, el("button", { type: "button", className: "solid", "aria-label": `Send to ${p.username}`, disabled: sent.has(p.username), on: { click: send(p) } }, sent.has(p.username) ? "Sent" : "Send"))) : [el("li", { className: "soft" }, none)]));
+  const show = (found, none) => list.replaceChildren(...(found.length ? found.map((p) => personRow(p, el("button", { type: "button", className: "solid", "aria-label": `${verb} ${verb === "Send" ? "to " : ""}${p.username}`, disabled: sent.has(p.username), on: { click: press(p) } }, sent.has(p.username) ? done : verb))) : [el("li", { className: "soft" }, none)]));
   let timer, turn = 0;
   const look = async () => {
     const q = input.value.trim(), mine = ++turn;
     note.hidden = true;
     const known = q ? [] : store.metPeople().map((username) => ({ username }));
     if (known.length) return show(known);
-    try { const { people: found } = await people.find(q); if (mine === turn) show(found, q ? "Nobody has a username that starts with that." : "Type the username of the person to share with."); } catch (e) { if (mine === turn) show([], said(e)); }
+    try { const { people: found } = await people.find(q); if (mine === turn) show(found, q ? "Nobody has a username that starts with that." : "Type the username of the person."); } catch (e) { if (mine === turn) show([], said(e)); }
   };
-  const input = el("input", { type: "search", id: "share-to", placeholder: "Username", "aria-label": "Username of the person to share with", maxLength: 21, autocomplete: "off", autocapitalize: "none", spellcheck: false, on: { input: () => { clearTimeout(timer); timer = setTimeout(look, 250); }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); look(); } } } });
-  sheet(`Share "${name}"`, el("p", { className: "soft" }, what.song ? "It shows up under Library, Playlists, Shared with you." : `They get a copy with ${count(songs.length)}, as it is now.`), input, note, list, other);
+  const input = el("input", { type: "search", id: "share-to", placeholder: "Username", "aria-label": "Username of the person", maxLength: 21, autocomplete: "off", autocapitalize: "none", spellcheck: false, on: { input: () => { clearTimeout(timer); timer = setTimeout(look, 250); }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); look(); } } } });
   look();
+  return el("div", { className: "picker" }, input, note, list);
 }

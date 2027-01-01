@@ -436,7 +436,7 @@ textarea { width: 100%; padding: .8rem .9rem; border: 1.5px solid var(--line); b
 .peoplelist li > a { align-self: stretch; display: grid; align-content: center; color: inherit; text-decoration: none; }
 .peoplelist li > a:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .peoplelist .solid, .peoplelist .outline { min-height: 44px; padding: .4rem 1rem; }
-#sheet > input { width: 100%; margin-top: .75rem; }
+#sheet .picker { margin-top: .75rem; }
 #sheet [role=alert] { margin-top: .5rem; font-weight: 600; }
 #sheet h3 { margin-top: 1rem; }
 .new { margin-left: .5rem; padding: .1rem .45rem; border-radius: 7px; background: var(--accent); color: var(--on); font-style: normal; font-size: .75rem; font-weight: 700; text-decoration: none; display: inline-block; }
@@ -446,6 +446,22 @@ textarea { width: 100%; padding: .8rem .9rem; border: 1.5px solid var(--line); b
 body:not([data-accounts]) .peoplechip { display: none; }
 nav a.news { position: relative; }
 nav a.news::after { content: ""; position: absolute; top: .3rem; left: calc(50% + .8rem); width: .6rem; height: .6rem; border-radius: 50%; background: var(--coral); border: 2px solid var(--panel); box-sizing: content-box; }
+
+/* listening together */
+#jointogether .outline, .togetherbutton { gap: .6rem; }
+#jointogether .icon, .togetherbutton .icon { width: 1.4rem; height: 1.4rem; flex: none; }
+.togetherbutton { width: 100%; margin-bottom: .5rem; min-height: 44px; }
+.togetherbutton.in { background: var(--accent); color: var(--on); border-color: transparent; }
+#view-together .panel { margin-top: 1rem; max-width: 44rem; }
+.joinpanel { justify-items: stretch; }
+.joinpanel > .solid { justify-self: start; }
+.songline { display: flex; align-items: center; gap: .9rem; }
+.songline .art { width: 3.25rem; flex: none; }
+.songline b, .songline .soft { display: block; }
+.faces { list-style: none; margin: .25rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; }
+.faces li { display: flex; align-items: center; gap: .6rem; font-weight: 650; }
+.picker input { width: 100%; }
+.picker [role=alert] { margin-top: .5rem; font-weight: 600; }
 
 /* bringing in a library */
 .lead { max-width: 44rem; }

@@ -111,6 +111,10 @@ export const forgetSearches = () => write("searches", []);
 export const metPeople = () => { const list = read("met-people", []); return Array.isArray(list) ? list : []; };
 export const metPerson = (name) => write("met-people", [name, ...metPeople().filter((x) => x !== name)].slice(0, 8));
 
+// ---- a session's link, opened before signing in ----
+export const openLink = (code) => write("session-link", { code, at: Date.now() });
+export function takeLink() { const l = read("session-link", null); localStorage.removeItem("session-link"); return l && Date.now() - l.at < 3600000 ? l.code : null; }
+
 // ---- which YouTube video belongs to a song ----
 const MONTH = 30 * 864e5; // YouTube's rules: look again after 30 days, unless the person chose the video
 export function videosFor(song) { const v = read("videos", {})[songKey(song)]; return v && (v.chosen || Date.now() - v.at < MONTH) ? v.ids : []; }

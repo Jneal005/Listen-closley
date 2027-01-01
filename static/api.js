@@ -24,6 +24,8 @@ const at = (name) => `/people/${encodeURIComponent(name)}`;
 export const people = { save: (username, hidden) => mine("/profile", "POST", { username, private: hidden }), leave: () => mine("/profile", "DELETE"), picture: (picture) => mine("/picture", "POST", { picture }), find: (q) => mine(`/people?q=${encodeURIComponent(q)}`),
   person: (name, start = 0) => mine(`${at(name)}?start=${start}`), playlist: (name, key) => mine(`${at(name)}/playlists/${encodeURIComponent(key)}`), block: (name, blocked) => mine(`${at(name)}/block`, "POST", { blocked }), report: (name, why) => mine(`${at(name)}/report`, "POST", { why }), blocked: () => mine("/blocked"),
   give: (what) => mine("/shares", "POST", what), shares: () => mine("/shares"), share: (id) => mine(`/shares/${id}`), sharesSeen: () => mine("/shares/seen", "POST"), unshare: (id) => mine(`/shares/${id}`, "DELETE") };
+export const session = { start: (state) => mine("/together", "POST", state), look: (code) => mine(`/together/${code}`), here: (code, queue_rev, faces) => mine(`/together/${code}/here`, "POST", { queue_rev, faces }), change: (code, state) => mine(`/together/${code}/change`, "POST", state),
+  leave: (code) => mine(`/together/${code}/leave`, "POST"), invite: (code, to) => mine(`/together/${code}/invite`, "POST", { to }) };
 export const loadConfig = () => get("/api/config");
 export const songDetails = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const songCover = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200), brief: true });

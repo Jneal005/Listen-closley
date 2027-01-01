@@ -145,7 +145,7 @@ export async function answer(text, country) {
   if (/\b(help|what can you do|how do you work|who are you|are you (an? )?(ai|robot|bot))\b/.test(t)) return { say: HELP };
 
   // The song that's playing.
-  if (/^(pause|stop)( the)?( music| song| it)?$/.test(t)) { pause(); return { say: "Paused." }; }
+  if (/^(pause|stop)( the)?( music| song| it)?$/.test(t)) { if (isPlaying()) toggle(); return { say: "Paused." }; }
   if (/^(play|resume|continue|unpause)$/.test(t) && song) { if (!isPlaying()) toggle(); return { say: `Playing "${song.title}".` }; }
   if (/^(next|skip)( song| this| it| track)*$/.test(t)) { if (!song) return { say: "Nothing is playing." }; next(); return { say: `Now it's "${current().title}" by ${current().artist}.` }; }
   const THIS = /\b(this|current|playing)( song| one| track)?\b/;

@@ -21,7 +21,10 @@ let finder = false; // can the server look up YouTube videos?
 let face = null; // the cover and name in the player, kept while the song stays the same
 let video = null; // YouTube's player, once it's on the page
 
-const way = () => (store.settings.playWith in WAYS ? store.settings.playWith : finder ? "youtube" : "preview");
+let party = null; // the session this device is in, from together.js. It's told what people do here, and steers with the functions marked below.
+
+// Apple's player can't be steered from here, so a session doesn't use it.
+const way = () => (store.settings.playWith in WAYS && !(party && store.settings.playWith === "apple") ? store.settings.playWith : finder ? "youtube" : "preview");
 export const current = () => (at >= 0 ? queue[at] : null);
 export const isCurrent = (song) => current()?.title === song.title && current()?.artist === song.artist;
 export function setFinder(on) { finder = on; }
@@ -83,13 +86,23 @@ function prime() {
   audio.src = SILENCE;
   audio.play().catch((e) => { if (e.name === "NotAllowedError") primed = false; });
 }
-async function play(i) {
-  const mine = (turn = Symbol()), song = queue[(at = i)];
+async function play(i, media) { // media: what the session plays, or undefined when it's this device's own choice
+  at = i;
+  if (party && media === undefined) party.say({ media: null, position: 0, playing: true });
+  const mine = (turn = Symbol()), song = current();
   dispatchEvent(new Event("playerstart"));
   audio.pause();
   prime();
   playing = false;
   drawAll();
+  if (media !== undefined) {
+    if (media?.length === 11) return playYouTube(song, mine, media);
+    video?.pauseVideo?.();
+    if (!media) return; // not known yet
+    clearStage();
+    if (!song.preview_url) await fillIn(song);
+    return turn === mine && playPreview(song, mine);
+  }
   const how = song.instrumental || song.lyrics ? "youtube" : way(); // only YouTube has these
   if (how !== "youtube") clearStage(); else video?.pauseVideo?.();
   if (how === "preview" ? !song.preview_url : how === "apple" && !song.links?.apple_music?.direct) {
@@ -110,7 +123,8 @@ async function fillIn(song) {
   } catch { /* treated as a song that can't be played */ }
 }
 function skip(song, why) {
-  if (!store.settings.autoplay) { audio.pause(); playing = false; drawNow(); return toast(`${why} "${song.title}" can't be played this way.`); }
+  if (party && !party.leading()) { playing = false; drawNow(); return toast(`${why} The others may still hear "${song.title}".`); }
+  if (!store.settings.autoplay && !party) { audio.pause(); playing = false; drawNow(); return toast(`${why} "${song.title}" can't be played this way.`); }
   if (++misses >= queue.length) { misses = 0; audio.pause(); playing = false; drawNow(); toast(`${why} Nothing else in the list can be played this way.`); return; }
   toast(`${why} Skipping "${song.title}".`);
   next();
@@ -118,30 +132,34 @@ function skip(song, why) {
 export function next() {
   if (at + 1 < queue.length) play(at + 1);
   else if (repeat && queue.length) play(0);
-  else { playing = false; drawNow(); }
+  else { playing = false; drawNow(); party?.say({ position: 0, playing: false }); }
 }
 // A song came to its end by itself.
 function ended() {
-  if (store.settings.autoplay) return next();
+  if (store.settings.autoplay || party) return next();
   playing = false;
   drawNow();
 }
 function previous() {
-  if (way() === "preview" && audio.currentTime > 4) { audio.currentTime = 0; return; }
+  if (way() === "preview" && audio.currentTime > 4) return seek(0);
   play(Math.max(0, at - 1));
 }
-export function pause() {
+/** Quiet on this device only. In a session the others go on. */
+export function pause() { party?.hold(); stop(); }
+function stop() {
   audio.pause();
   video?.pauseVideo?.();
   if ($("stage").querySelector(".applemusic")) { clearStage(); playing = false; drawNow(); } // Apple's player can't be paused from here
 }
 export function toggle() {
-  if (playing) return pause();
+  if (party) return party.toggle();
+  if (playing) return stop();
   if (position().how === "preview" && audio.src && audio.src === current()?.preview_url && !audio.ended) return audio.play().catch(() => {});
   if ([-1, 2, 5].includes(video?.getPlayerState?.())) return video.playVideo(); // paused, or never allowed to start
   play(at);
 }
 function close() {
+  party?.left();
   turn = null; queue = []; at = -1; playing = false;
   audio.pause(); audio.removeAttribute("src"); clearStage();
   document.body.classList.remove("player-open");
@@ -156,7 +174,29 @@ export function position() {
 }
 /** The YouTube video that's on, or null. */
 export const videoId = () => video?.getVideoData?.()?.video_id || $("stage").querySelector("iframe")?.src.match(/\/embed\/([\w-]+)/)?.[1] || null;
-export function seek(seconds) { if (video?.seekTo) video.seekTo(seconds, true); else audio.currentTime = seconds; }
+const move = (seconds) => { if (video?.seekTo) video.seekTo(seconds, true); else audio.currentTime = seconds; };
+export function seek(seconds) { move(seconds); party?.say({ position: seconds }); }
+
+/** For together.js: how a session steers this player. */
+export const steer = {
+  attach(p) { party = p; drawAll(); },
+  play, stop, move, next, prime,
+  list: () => ({ songs: queue, spot: at }),
+  /** Sessions have room for a few hundred songs; the ones from here on matter most. */
+  trim(most) { if (queue.length > most) { const from = Math.min(at, queue.length - most); queue = queue.slice(from, from + most); at -= from; } },
+  /** Takes over the session's list. The song that's on stays as it is if it's still the one. */
+  setList(songs, spot) {
+    const on = current();
+    queue = songs.map((s, i) => (i === spot && on && store.songKey(on) === store.songKey(s) ? on : { ...s }));
+    at = spot; misses = 0;
+    drawAll();
+  },
+  resume() { // false: there's nothing on this device to go on with
+    if (video?.playVideo) { video.playVideo(); return true; }
+    if (!silent() && audio.src && audio.src === current()?.preview_url) { audio.play().catch((e) => { if (e.name === "NotAllowedError") party?.blocked(); }); return true; }
+    return false;
+  },
+};
 export function restart() { seek(0); if (!playing) toggle(); }
 
 // ---- previews ----
@@ -166,7 +206,8 @@ function playPreview(song, mine) {
   // In the background a phone allows no pause between songs, so the next one is looked up now.
   const after = queue[at + 1];
   if (after && !after.preview_url && !after.instrumental && !after.lyrics) fillIn(after);
-  audio.play().then(() => { misses = 0; store.addPlayed(song); }).catch((e) => {
+  audio.play().then(() => { misses = 0; store.addPlayed(song); if (turn === mine) party?.started("preview"); }).catch((e) => {
+    if (e.name === "NotAllowedError" && turn === mine) party?.blocked();
     if (turn !== mine || e.name === "AbortError" || e.name === "NotAllowedError") return; // the play button is there to press
     skip(song, "The preview couldn't be played.");
   });
@@ -192,8 +233,8 @@ function videosOf(song) {
   const ids = store.videosFor(song), link = !ids.length && song.links?.youtube?.direct && videoIn(song.links.youtube.url);
   return link ? [link] : ids;
 }
-async function playYouTube(song, mine) {
-  let ids = song.lyrics ?? videosOf(song), problem = "";
+async function playYouTube(song, mine, given) {
+  let ids = given ? [given] : song.lyrics ?? videosOf(song), problem = "";
   if (!ids.length && finder) {
     try {
       ids = song.instrumental ? (await instrumentals({ ...song, title: song.title.replace(/ \(Instrumental\)$/, "") })).videos.map((v) => v.id) : (await youtubeVideos(song)).ids;
@@ -202,6 +243,7 @@ async function playYouTube(song, mine) {
   }
   // Without a full song, play the preview so the list keeps going. Links are only asked for when the server can't search.
   const instead = async (why) => {
+    if (given) return clearStage(), skip(song, "YouTube doesn't play this video here.");
     if (song.lyrics) { song.lyrics = null; toast("The lyric video doesn't play here. Back to the song."); return play(at); }
     if (song.instrumental) return clearStage(), skip(song, why || "No instrumental was found."); // the preview has vocals
     if (!finder) return askForLink(song, why);
@@ -214,7 +256,7 @@ async function playYouTube(song, mine) {
   if (!ids.length) return instead(problem || (finder ? "No YouTube video was found." : ""));
   const left = [...ids];
   let counted = false; // pausing and going on is still one play
-  const started = () => { misses = 0; if (!counted) store.addPlayed(song); counted = true; };
+  const started = () => { misses = 0; if (!counted) store.addPlayed(song); counted = true; if (turn === mine) party?.started(left[0]); };
   const broken = () => { if (turn !== mine) return; left.shift(); left.length ? show() : instead("YouTube doesn't allow this video here."); };
   const show = () => {
     if (video?.loadVideoById && $("stage").querySelector("iframe")) { Object.assign(video.on, { started, broken }); return video.loadVideoById(left[0]); }
@@ -233,13 +275,14 @@ async function playYouTube(song, mine) {
           video = Object.assign(mineToo, { on });
           setTimeout(() => { if (video === mineToo && [-1, 5].includes(mineToo.getPlayerState?.())) mineToo.playVideo?.(); }, 1200); // some phones need to be asked again
         },
-        onAutoplayBlocked: () => { if (!frame.isConnected) return; playing = false; drawNow(); toast("Your phone wants one more press this time. Press play, and the next songs start by themselves."); },
+        onAutoplayBlocked: () => { if (!frame.isConnected) return; playing = false; drawNow(); party?.blocked(); toast("Your phone wants one more press this time. Press play, and the next songs start by themselves."); },
         onError: () => on.broken(),
         onStateChange: ({ data }) => {
           if (!frame.isConnected) return;
           if (data === 1) on.started();
           playing = data === 1 || data === 3;
           drawNow();
+          if (data === 1 || data === 2) party?.pressed(data === 1);
           if (data === 0) ended();
         },
       } });
@@ -304,13 +347,13 @@ export function mountPlayer() {
   if ("mediaSession" in navigator) {
     const act = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* not offered here */ } };
     act("nexttrack", next); act("previoustrack", previous);
-    act("play", () => { if (!playing) toggle(); }); act("pause", pause);
-    act("seekto", ({ seekTime }) => { if (position().how === "preview") audio.currentTime = seekTime; });
+    act("play", () => { if (!playing) toggle(); }); act("pause", () => { if (playing) toggle(); });
+    act("seekto", ({ seekTime }) => { if (position().how === "preview") seek(seekTime); });
   }
   for (const type of ["librarychange", "viewchange"]) addEventListener(type, () => { if (current()) drawNow(); });
   drawAll();
 }
-function drawAll() { drawNow(); drawRest(); dispatchEvent(new Event("playerchange")); }
+export function drawAll() { drawNow(); drawRest(); dispatchEvent(new Event("playerchange")); }
 
 function drawNow() {
   const song = current();
@@ -354,6 +397,7 @@ function drawNow() {
 let drawn = null; // the song the list was last drawn for
 let pressed = null; // the song picked in the list. Safari doesn't focus a pressed button, so focus alone can't tell.
 function drawRest() {
+  party?.look();
   if (!current()) return $("rest").replaceChildren();
   const coming = queue.slice(at + 1), how = way();
   const pick = (value) => el("label", {}, el("input", { type: "radio", name: "playwith", value, checked: how === value, on: { change: () => { store.set("playWith", value); clearStage(); play(at); } } }), el("span", {}, WAYS[value]));
@@ -361,13 +405,14 @@ function drawRest() {
   const scroller = getComputedStyle($("rest")).overflowY === "auto" ? $("rest") : $("player");
   const old = $("rest").querySelector(".queue"), y = old?.scrollTop ?? 0, panel = scroller.scrollTop, held = old ? [...old.querySelectorAll(".open")].indexOf(document.activeElement) : -1;
   $("rest").replaceChildren(...[
-    how === "preview" && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; } } }),
-   el("button", { type: "button", className: "auto", role: "switch", "aria-checked": String(store.settings.autoplay && how !== "apple"), disabled: how === "apple", on: { click: (e) => {
+    document.body.dataset.accounts && el("button", { type: "button", className: `outline togetherbutton${party ? " in" : ""}`, on: { click: () => dispatchEvent(new Event("opentogether")) } }, icon("people"), party ? party.words() : "Listen together"),
+    how === "preview" && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; }, change: () => party?.say({ position: audio.currentTime }) } }),
+   el("button", { type: "button", className: "auto", role: "switch", "aria-checked": String((store.settings.autoplay || !!party) && how !== "apple"), disabled: how === "apple" || !!party, on: { click: (e) => {
       store.set("autoplay", !store.settings.autoplay);
       e.currentTarget.setAttribute("aria-checked", String(store.settings.autoplay));
       toast(store.settings.autoplay ? "Autoplay is on. The next song starts by itself." : "Autoplay is off. Music stops when this song ends.");
     } } }, el("span", {}, "Autoplay"), el("i")),
-    el("div", { className: "switch", role: "radiogroup", "aria-label": "Play with" }, Object.keys(WAYS).map(pick)),
+    el("div", { className: "switch", role: "radiogroup", "aria-label": "Play with" }, Object.keys(WAYS).filter((w) => !party || w !== "apple").map(pick)),
     el("p", { className: "soft small" }, NOTES[how]),
     el("div", { className: "nexthead" }, el("h2", {}, "Up next"),
       round("shuffle", "Shuffle what's next", () => { queue = [...queue.slice(0, at + 1), ...mix(queue.slice(at + 1))]; drawAll(); }, { disabled: coming.length < 2 }),

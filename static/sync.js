@@ -5,7 +5,7 @@ import { account } from "./api.js";
 
 const { synced, syncState } = store;
 const KINDS = Object.keys(synced);
-const NOBODY = { name: "", email: null, id: null, owner: false, profile: null, unseen: 0 };
+const NOBODY = { name: "", email: null, id: null, owner: false, profile: null, unseen: 0, invites: [] };
 export const me = { ...NOBODY, known: false, state: "out", at: 0, problem: "" }; // state: out, in, busy, again (signed out by the server). known: the server has been asked
 const tell = () => dispatchEvent(new Event("accountchange"));
 
@@ -90,6 +90,7 @@ async function run() {
       if (got.saved) for (const { kind, key, now: print } of batch) { if (print) now.seen[`${kind} ${key}`] = print; else delete now.seen[`${kind} ${key}`]; }
       now.cursor = got.cursor;
       if (got.unseen != null) me.unseen = got.unseen;
+      if (got.invites) me.invites = got.invites;
       if (!syncState.set(now)) throw new Error("This browser has no room left for your whole library.");
       if (got.saved && !batch.length) break;
     }
@@ -130,10 +131,10 @@ async function enter(justNow) {
   const state = syncState.get();
   if (!state && !justNow && !(await account.here().catch(() => ({}))).here) return;
   try {
-    const { id, name, email, owner, profile = null, unseen = 0 } = await account.who();
+    const { id, name, email, owner, profile = null, unseen = 0, invites = [] } = await account.who();
     if (state && state.id !== id) { store.clearAll(); for (const type of ["librarychange", "playlistschange", "historychange"]) dispatchEvent(new Event(type)); } // the last person's things don't end up in this account
     if (!state || state.id !== id) syncState.set({ id, cursor: 0, seen: {} });
-    Object.assign(me, { id, name, email, owner, profile, unseen, state: "in" });
+    Object.assign(me, { id, name, email, owner, profile, unseen, invites, state: "in" });
     tell();
     await syncNow();
   } catch (e) {
