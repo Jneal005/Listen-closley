@@ -1,6 +1,7 @@
 // Listening together. Every device plays for itself: YouTube's or Apple's preview, never sound from someone
 // else. The server keeps which song, where in it and since when; this file makes the player here follow that,
 // and tells the server when someone here plays, pauses, skips or changes the list. Anyone in it can do that.
+import { EMOJI, NAMES } from "./emoji.js";
 import { $, el, icon, button, backButton, art, arrive, toast, failed } from "./ui.js";
 import { steer, current, isPlaying, position, videoId, drawAll } from "./player.js";
 import { avatar, peoplePicker, closed, toSettings, copy } from "./people.js";
@@ -205,7 +206,6 @@ async function leave() {
 }
 
 // ---- reactions: a quick emoji everyone in the session sees for a moment ----
-const EMOJI = ["❤️", "🔥", "😂", "😍", "👏", "🎉", "😢", "👎"], NAMES = ["Love it", "Fire", "Funny", "Wow", "Applause", "Party", "Sad", "Not for me"];
 function float(emoji, from) {
   const bubble = el("span", {}, el("i", { "aria-hidden": "true" }, emoji), el("span", { className: "by" }, `@${from}`), el("span", { className: "unseen" }, `: ${NAMES[EMOJI.indexOf(emoji)]}`));
   bubble.style.setProperty("--x", `${Math.round(Math.random() * 40)}px`);

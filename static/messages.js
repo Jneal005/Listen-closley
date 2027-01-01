@@ -5,6 +5,7 @@ import { sheet } from "./playlists.js";
 import { avatar, closed, toSettings, keepAway } from "./people.js";
 import { join, offer, inSession } from "./together.js";
 import { me, look } from "./sync.js";
+import { EMOJI, NAMES } from "./emoji.js";
 import { seen } from "./notify.js";
 import { chats, search } from "./api.js";
 import * as store from "./store.js";
@@ -52,7 +53,7 @@ export function showMessages(root, name, { back, openSong }) {
   if (out) return root.replaceChildren(backButton(back), out);
   if (!me.profile) return root.replaceChildren(backButton(back), el("div", { className: "panel" }, el("p", {}, "Pick a username first, so they know who it's from."), toSettings("Pick a username")));
   root.replaceChildren(backButton(back), el("p", { className: "soft" }, "Loading…"));
-  let chat = null, list = [], more = false, busy = false, timer = 0, lastNew = Date.now(), loading = null, drawn = "";
+  let chat = null, list = [], more = false, busy = false, picking = 0, timer = 0, lastNew = Date.now(), loading = null, drawn = "";
   const log = el("div", { className: "talk messages", role: "log", "aria-live": "polite", "aria-label": `Chat with ${name}` }), top = el("div"), ask = el("div"), older = el("div");
 
   // Only what's new is asked for. If something in between was missed, everything is.
@@ -66,7 +67,7 @@ export function showMessages(root, name, { back, openSong }) {
       if (got.more || got.kept.some((id) => !have.has(id) && id > list[0].id)) { list = []; return fetchNew(); }
       const full = got.kept.length >= 50, live = new Set(got.live);
       list = [...list.filter((m) => kept.has(m.id) || (full && m.id < low)), ...got.messages];
-      for (const m of list) if (m.kind === "session" && (!full || m.id >= low)) m.live = live.has(m.id);
+      for (const m of list) if (!full || m.id >= low) { if (m.kind === "session") m.live = live.has(m.id); m.reactions = got.reactions[m.id] ?? []; }
     } else { list = got.messages; more = got.more; }
     seen(got.username).catch(() => {});
     chat = { ...got, picture: after ? chat.picture : got.picture };
@@ -101,19 +102,35 @@ export function showMessages(root, name, { back, openSong }) {
   function bubble(m) {
     const body = m.kind === "song" ? el("ul", { className: "rows" }, songRow(m.song, openSong)) : m.kind === "session" ? [el("p", {}, m.mine ? "You asked to listen together." : `@${chat.username} wants to listen together.`),
       inSession() === m.code ? el("a", { href: "#together", className: "outline" }, "You're listening together") : m.live ? button("Join", async (e) => { const b = e.currentTarget; b.disabled = true; try { await join(m.code); draw(); } catch (err) { b.disabled = false; toast(said(err)); } }) : el("p", { className: "soft" }, "That session has ended.")] : el("p", {}, m.text);
-    return el("div", { className: `message ${m.mine ? "mine" : ""}` }, m.mine && el("button", { type: "button", className: "round", title: "Take back", "aria-label": `Take back: ${brief(m).slice(5)}`, on: { click: () => takeBack(m) } }, icon("close")),
-      el("div", { className: `said ${m.mine ? "mine" : ""} ${m.kind}` }, body));
+    const face = chat.state === "open" && el("button", { type: "button", className: "round", title: "React", "aria-label": `React to: ${m.mine ? brief(m).slice(5) : brief(m)}`, "aria-expanded": picking === m.id, on: { click: () => { picking = picking === m.id ? 0 : m.id; draw(); } } }, icon("smile"));
+    return el("div", { className: `message ${m.mine ? "mine" : ""}` }, m.mine && el("button", { type: "button", className: "round", title: "Take back", "aria-label": `Take back: ${brief(m).slice(5)}`, on: { click: () => takeBack(m) } }, icon("close")), m.mine && face,
+      el("div", { className: `said ${m.mine ? "mine" : ""} ${m.kind}` }, body), !m.mine && face);
+  }
+  // Under a message: the emoji on it, and the ones to pick from after pressing the face.
+  function reactions(m) {
+    const own = m.reactions.find((r) => r.mine)?.emoji, name = (emoji) => NAMES[EMOJI.indexOf(emoji)];
+    const given = [...new Set(m.reactions.map((r) => r.emoji))].map((emoji) => { const by = m.reactions.filter((r) => r.emoji === emoji), who = by.map((r) => (r.mine ? "you" : `@${chat.username}`)).join(" and ");
+      return el("button", { type: "button", className: `chip ${emoji === own ? "own" : ""}`, title: who, "aria-label": `${name(emoji)}, from ${who}`, on: { click: () => react(m, emoji === own ? null : emoji) } }, emoji, by.length > 1 && el("span", {}, by.length)); });
+    return [given.length > 0 && el("div", { className: `reactions ${m.mine ? "mine" : ""}` }, given),
+      picking === m.id && el("div", { className: `reactionbar pick ${m.mine ? "mine" : ""}`, role: "group", "aria-label": "React" }, EMOJI.map((emoji) => el("button", { type: "button", title: name(emoji), "aria-label": name(emoji), "aria-pressed": emoji === own, on: { click: () => react(m, emoji === own ? null : emoji) } }, emoji)))];
+  }
+  async function react(m, emoji) {
+    const old = m.reactions;
+    picking = 0;
+    m.reactions = [...old.filter((r) => !r.mine), ...(emoji ? [{ emoji, mine: true }] : [])];
+    draw();
+    try { await chats.react(name, m.id, emoji); } catch (e) { m.reactions = old; draw(); toast(said(e)); }
   }
   function takeBack(m) {
     sheet("Take this back?", el("p", {}, "It disappears for both of you."), el("div", { className: "playbuttons" }, button("Keep it", () => $("sheet").close()),
       button("Take it back", async () => { try { await chats.takeBack(name, m.id); list = list.filter((x) => x.id !== m.id); $("sheet").close(); draw(); } catch (e) { toast(said(e)); } }, "outline")));
   }
   function draw(follow) {
-    const now = JSON.stringify([list, more, chat.state, inSession()]);
+    const now = JSON.stringify([list, more, chat.state, inSession(), picking]);
     if (now !== drawn) {
       drawn = now;
       let before = 0;
-      log.replaceChildren(...list.flatMap((m) => { const gap = m.at - before > 900; before = m.at; return [gap && el("p", { className: "soft small when" }, clock(m.at)), bubble(m)]; }).filter(Boolean),
+      log.replaceChildren(...list.flatMap((m) => { const gap = m.at - before > 900; before = m.at; return [gap && el("p", { className: "soft small when" }, clock(m.at)), bubble(m), ...reactions(m)]; }).filter(Boolean),
         ...(list.length ? [] : [el("p", { className: "soft when" }, chat.state === "closed" ? `Follow @${chat.username} on their page, then you can write to them.` : "Nothing here yet. Say hi, or send a song.")]));
       older.replaceChildren(more ? button("Show older messages", async (e) => {
         e.currentTarget.disabled = true;

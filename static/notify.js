@@ -100,7 +100,7 @@ export function notifyOffer() {
 export async function seen(name) {
   if (!isOn()) return;
   const reg = await navigator.serviceWorker.getRegistration();
-  for (const n of (await reg?.getNotifications?.()) ?? []) if (!name || n.tag === `chat-${name}`) n.close();
+  for (const n of (await reg?.getNotifications?.()) ?? []) if (!name || [`chat-${name}`, `react-${name}`].includes(n.tag)) n.close();
 }
 let who = "";
 addEventListener("accountchange", () => {

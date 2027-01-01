@@ -70,3 +70,27 @@ def test_accepting_and_limits(new, monkeypatch):
     monkeypatch.setattr("app.messages.A_MINUTE", 6); assert text(ann, "bob").status_code == 429
     ann.delete("/api/account", headers=OURS)
     assert get(bob, "/chats").json()["list"] == []
+
+
+def test_reactions(new, monkeypatch):
+    import json
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from app.push import b64, point
+    from .test_push import AUTH, Service, opened
+    ann, bob, eve = named(new, "ann"), named(new, "bob"), named(new, "eve")
+    friends(ann, bob, "ann", "bob")
+    i, j = text(ann, "bob", "One").json()["id"], text(ann, "bob", "Two").json()["id"]
+    react = lambda c, to, n, emoji: post(c, f"/chats/{to}/{n}/react", emoji=emoji)
+    on = lambda c, to: [[(r["emoji"], r["mine"]) for r in m["reactions"]] for m in get(c, f"/chats/{to}").json()["messages"]]
+    service, phone = Service(monkeypatch), ec.generate_private_key(ec.SECP256R1())
+    post(ann, "/push", endpoint="https://web.push.apple.com/a", p256dh=b64(point(phone)), auth=AUTH)
+    assert react(bob, "ann", i, "❤️").json() == {"ok": True}
+    assert json.loads(opened(service.got[0][1], phone)) == {"title": "@bob", "body": "❤️ to: One", "url": "/#message-bob", "tag": "react-bob", "count": 0}
+    react(ann, "bob", i, "🔥"); assert on(bob, "ann") == [[("🔥", False), ("❤️", True)], []]
+    assert get(ann, f"/chats/bob?after={j}").json()["reactions"] == {str(i): [{"emoji": "🔥", "mine": True}, {"emoji": "❤️", "mine": False}]}
+    react(bob, "ann", i, "😂"); react(bob, "ann", i, None); react(bob, "ann", i, "👏"); assert on(ann, "bob")[0][1] == ("👏", False) and len(service.got) == 1  # the phone rings once
+    for wrong in ("x", "<b>", "❤️❤️"): assert react(bob, "ann", i, wrong).status_code == 422
+    assert react(eve, "ann", i, "❤️").status_code == 404 == react(bob, "ann", 999, "❤️").status_code == react(bob, "eve", i, "❤️").status_code and waiting(ann) == 0
+    drop(ann, f"/chats/bob/{i}"); assert react(bob, "ann", i, "❤️").status_code == 404
+    # Not on a request that isn't accepted yet.
+    post(eve, "/people/bob/follow", follow=True); k = text(eve, "bob").json()["id"]; assert react(bob, "eve", k, "❤️").status_code == 404

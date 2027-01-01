@@ -22,11 +22,17 @@ create table if not exists messages (id bigint generated always as identity prim
   kind text not null, value text not null, created timestamptz not null default now());
 create index if not exists messages_chat on messages(chat_id, id);
 create index if not exists messages_from on messages(from_user, created);
+create table if not exists message_reactions (message_id bigint not null references messages(id) on delete cascade, user_id bigint not null references users(id) on delete cascade,
+  emoji text, primary key (message_id, user_id));
 """
 PAGE, LISTED = 50, 100
 REQUEST, A_MINUTE, A_DAY, NEW_A_DAY = 3, 30, 1000, 20  # messages before someone accepts; per sender; people written to for the first time
 CODE = r"^[a-z2-9]{10}$"
 ODD = re.compile(r"[\x00-\x09\x0b-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+
+
+class Reaction(BaseModel):
+    emoji: Literal["❤️", "🔥", "😂", "😍", "👏", "🎉", "😢", "👎"] | None  # as in static/emoji.js; None takes it back
 
 
 class Message(BaseModel):
@@ -64,12 +70,16 @@ def add(api, signed_in, read, fail, waiting, push, contact):
             return "waiting" if c[1] == me[0] else "request"
         return "new" if who[4] else "closed"
 
-    def out(me, i, sender, kind, value, at, live) -> dict:
+    def out(me, i, sender, kind, value, at, live, reactions) -> dict:
         value = json.loads(value)
-        return {"id": i, "mine": sender == me[0], "kind": kind, "at": at} | ({"song": value} if kind == "song" else {"code": value, "live": live} if kind == "session" else {"text": value})
+        return {"id": i, "mine": sender == me[0], "kind": kind, "at": at, "reactions": said(me, reactions)} | ({"song": value} if kind == "song" else {"code": value, "live": live} if kind == "session" else {"text": value})
 
+    def said(me, reactions) -> list:
+        return [{"emoji": emoji, "mine": who == me[0]} for emoji, who in reactions or []]
+
+    REACTIONS = "(select json_agg(json_build_array(r.emoji, r.user_id) order by r.user_id) from message_reactions r where r.message_id = m.id and r.emoji is not null)"
     LIVE = "m.kind = 'session' and exists (select 1 from room_people x where x.code = m.value::json#>>'{}' and x.seen > now() - interval '90 seconds')"
-    FIELDS = (f"m.id, m.from_user, m.kind, m.value, extract(epoch from m.created)::bigint, {LIVE}")
+    FIELDS = (f"m.id, m.from_user, m.kind, m.value, extract(epoch from m.created)::bigint, {LIVE}, {REACTIONS}")
 
     @api.get("/news")
     async def what_is_new(request: Request):
@@ -100,8 +110,8 @@ def add(api, signed_in, read, fail, waiting, push, contact):
                 side = "low_read" if me[0] < who[0] else "high_read"
                 await db.execute(f"update chats set {side} = %s where id = %s and {side} < %s", (rows[0][0], c[0], rows[0][0]))
             # Which ones are still there, so a message taken back disappears on the other side too, and which sessions are still on.
-            kept = await (await db.execute(f"select m.id, {LIVE} from messages m where m.chat_id = %s order by m.id desc limit %s", (limits["chat"], PAGE))).fetchall() if after else []
-            return {"username": who[1], "picture": None if after or before else shown(who[3]), "state": standing(c, me, who), "follows_you": who[5], "more": len(rows) > PAGE, "messages": [out(me, *r) for r in reversed(rows[:PAGE])]} | ({"kept": [i for i, _ in kept], "live": [i for i, live in kept if live]} if after else {})
+            kept = await (await db.execute(f"select m.id, {LIVE}, {REACTIONS} from messages m where m.chat_id = %s order by m.id desc limit %s", (limits["chat"], PAGE))).fetchall() if after else []
+            return {"username": who[1], "picture": None if after or before else shown(who[3]), "state": standing(c, me, who), "follows_you": who[5], "more": len(rows) > PAGE, "messages": [out(me, *r) for r in reversed(rows[:PAGE])]} | ({"kept": [i for i, *_ in kept], "live": [i for i, live, _ in kept if live], "reactions": {i: said(me, r) for i, _, r in kept if r}} if after else {})
         return await signed_in(request, work)
 
     @api.post("/chats/{username}")
@@ -162,6 +172,35 @@ def add(api, signed_in, read, fail, waiting, push, contact):
             await db.execute("update chats set accepted = %s, ignored = %s where id = %s", (answer == "accept", answer == "ignore", c[0]))
             return {"ok": True}
         return await signed_in(request, work)
+
+    @api.post("/chats/{username}/{message}/react")
+    async def react(request: Request, username: str, message: int):
+        """One emoji per person on a message, once the chat is open. Only the first one on a message reaches a phone."""
+        given = await read(request, Reaction)
+        tell = []
+
+        async def work(db, me):
+            if not given:
+                return bad()
+            who = await find(db, me, username)
+            c = who and await chat(db, me, who[0])
+            if not c or standing(c, me, who) != "open":
+                return nobody()
+            on = await (await db.execute("select from_user, kind, value from messages where id = %s and chat_id = %s", (message if 0 < message < 2**63 else 0, c[0]))).fetchone()
+            if not on:
+                return fail(404, "gone", "That message isn't there any more.")
+            new = await (await db.execute("insert into message_reactions (message_id, user_id, emoji) values (%s, %s, %s) on conflict do nothing returning 1", (message, me[0], given.emoji))).fetchone()
+            if not new:
+                await db.execute("update message_reactions set emoji = %s where message_id = %s and user_id = %s", (given.emoji, message, me[0]))
+            elif given.emoji and on[0] != me[0] and (devices := await push.devices(db, who[0])):
+                mine, value = (await (await db.execute("select username from profiles where user_id = %s", (me[0],))).fetchone())[0], json.loads(on[2])
+                words = value["title"] if on[1] == "song" else "Listen together" if on[1] == "session" else value
+                tell.extend((devices, {"title": f"@{mine}", "body": f"{given.emoji} to: {words if len(words) <= 80 else words[:79] + '…'}", "url": f"/#message-{mine}", "tag": f"react-{mine}", "count": await unread(db, who[0]) + await asks(db, who[0])}))
+            return {"ok": True}
+        reply = await signed_in(request, work)
+        if tell and isinstance(reply, dict):
+            await push.send(*tell, contact(request))
+        return reply
 
     @api.delete("/chats/{username}/{message}")
     async def take_back(request: Request, username: str, message: int):

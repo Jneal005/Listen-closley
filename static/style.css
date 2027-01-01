@@ -763,3 +763,15 @@ main > section:not([hidden]) { animation: rise .55s cubic-bezier(.2, .8, .3, 1) 
 .friendbuttons { display: inline-flex; gap: .4rem; flex: none; }
 #view-chat .friendbuttons button, .friendbuttons button { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 @media (max-width: 560px) { .peoplelist li:has(.friendbuttons > :nth-child(2)) { flex-wrap: wrap; } .peoplelist .friendbuttons:has(> :nth-child(2)) { flex: 1 0 100%; } .peoplelist .friendbuttons:has(> :nth-child(2)) button { flex: 1; } }
+.reactions { display: flex; gap: .3rem; margin: -.7rem 0 .2rem .8rem; position: relative; }
+.reactions.mine { justify-content: flex-end; margin: -.7rem .8rem .2rem 0; }
+.chip { display: inline-flex; align-items: center; gap: .25rem; min-height: 32px; padding: .1rem .55rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--ink); font-size: 1rem; line-height: 1; cursor: pointer; animation: pop .25s cubic-bezier(.3, 1.6, .5, 1); }
+.chip.own { border-color: var(--ink); }
+.chip span { font-size: .8rem; font-weight: 700; }
+.reactionbar.pick { justify-self: start; width: fit-content; max-width: 100%; margin: 0; padding: .25rem; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); animation: pop .2s ease-out; }
+.reactionbar.pick { flex-wrap: nowrap; gap: 0; }
+.reactionbar.pick button { flex: 0 1 44px; min-width: 0; border: 0; border-radius: 50%; background: none; }
+.reactionbar.pick.mine { justify-self: end; }
+.reactionbar.pick [aria-pressed=true] { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+@keyframes pop { from { opacity: 0; transform: scale(.8); } }
+@media (prefers-reduced-motion: reduce) { .chip, .reactionbar.pick { animation: none; } }

@@ -57,7 +57,7 @@ def new(google, tmp_path):
     if URL:
         import psycopg
         with psycopg.connect(URL, autocommit=True) as db:
-            db.execute("drop table if exists friend_asks, pushes, server_keys, items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, chats, messages, groups, group_people, group_songs, rooms, room_people, room_invites, room_reactions")
+            db.execute("drop table if exists message_reactions, friend_asks, pushes, server_keys, items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, chats, messages, groups, group_people, group_songs, rooms, room_people, room_invites, room_reactions")
 
 
 def sign_in(c, google, who):
