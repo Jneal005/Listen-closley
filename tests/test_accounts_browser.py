@@ -67,7 +67,7 @@ def world(tmp_path, monkeypatch, inbox):
     server.should_exit = True
     thread.join(5)
     with psycopg.connect(URL, autocommit=True) as db:
-        db.execute("drop table if exists items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, rooms, room_people, room_invites")
+        db.execute("drop table if exists items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, groups, group_people, group_songs, rooms, room_people, room_invites")
 
 
 def enter(page):

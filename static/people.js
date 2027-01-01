@@ -3,7 +3,7 @@ import { $, el, icon, button, arrive, backButton, playArt, songRow, songButtons,
 import { playSongs, playButtons } from "./player.js";
 import { sheet, item, covers, trackList, count, length } from "./playlists.js";
 import { me } from "./sync.js";
-import { people } from "./api.js";
+import { people, groups } from "./api.js";
 import * as store from "./store.js";
 
 const said = (e) => (e instanceof TypeError || e.name === "TimeoutError" ? "Couldn't reach the server. Check your connection." : e.message);
@@ -95,8 +95,8 @@ addEventListener("accountchange", () => {
   const now = JSON.stringify([me.id, me.profile]);
   if (now !== was) { if (!me.id) { fresh(); box = null; } was = now; $("profile")?.redraw(); }
   const link = $("nav").querySelector("[href='#library']");
-  link?.classList.toggle("news", me.unseen > 0);
-  if (me.unseen > 0) link?.setAttribute("aria-label", "Library, something new was shared with you"); else link?.removeAttribute("aria-label");
+  link?.classList.toggle("news", me.unseen + me.groups > 0);
+  if (me.unseen + me.groups > 0) link?.setAttribute("aria-label", "Library, a friend shared something with you"); else link?.removeAttribute("aria-label");
 });
 
 // ---- finding people ----
@@ -200,7 +200,7 @@ function keepAway(p, back) {
 }
 
 // ---- a playlist that belongs to someone else ----
-function card(list, open, load, more = []) {
+export function card(list, open, load, more = []) {
   const play = async () => { try { const { songs } = await load(); songs.length ? playSongs(songs) : toast("This playlist is empty."); } catch (e) { toast(said(e)); } };
   return el("li", {}, list.count ? playArt({ title: list.name }, { label: list.name, cover: covers(list), click: play }) : covers(list),
     el("button", { type: "button", className: "open", on: { click: open } }, el("b", {}, list.name, list.new && el("i", { className: "new" }, "New")), el("span", { className: "soft" }, [list.from && `from @${list.from}`, count(list.count)].filter(Boolean).join(", "))), ...more);
@@ -268,14 +268,15 @@ export function shareSheet(what, link) {
   if (!me.id) return sheet(`Share "${name}"`, el("p", {}, "Sign in to share this with other people on Listen."), toSettings("Go to Settings"), other);
   if (!me.profile) return sheet(`Share "${name}"`, el("p", {}, "Pick a username first, so people know who it's from."), toSettings("Pick a username"), other);
   if (!songs.length || songs.length > 1000) return toast(songs.length ? "A playlist can be shared with up to 1,000 songs." : "Add some songs to this playlist first.");
+  const together = !what.song && item("people", "Make it together with friends", async () => { try { const { id } = await groups.make(name.slice(0, 80), songs.map(store.keep)); $("sheet").close(); location.hash = `#group-${id}`; } catch (e) { toast(said(e)); } });
   const picker = peoplePicker("Send", async (p) => {
     await people.give({ to: p.username, kind: what.song ? "song" : "playlist", name, note: what.note ?? "", songs: songs.map(store.keep) });
     toast(`Shared with @${p.username}.`);
   }, "Sent");
-  sheet(`Share "${name}"`, el("p", { className: "soft" }, what.song ? "It shows up under Library, Playlists, Shared with you." : `They get a copy with ${count(songs.length)}, as it is now.`), picker, other);
+  sheet(`Share "${name}"`, el("p", { className: "soft" }, what.song ? "It shows up under Library, Playlists, Shared with you." : `They get a copy with ${count(songs.length)}, as it is now.`), picker, together && el("div", {}, el("h3", {}, "Or one list for all of you"), el("p", { className: "soft" }, "This starts a new playlist with these songs, where you and your friends all add more."), together), other);
 }
 /** A box to find people in, with a button for each. `send` may throw. */
-export function peoplePicker(verb, send, done) {
+export function peoplePicker(verb, send, done, friendsOnly = false) {
   const list = el("ul", { className: "peoplelist", "aria-live": "polite" }), sent = new Set(), note = el("p", { role: "alert", hidden: true });
   const press = (p) => async (e) => {
     const b = e.currentTarget;
@@ -289,12 +290,13 @@ export function peoplePicker(verb, send, done) {
     note.hidden = true;
     if (!q) { // without words: who they shared with before, then the people they follow
       const known = new Map(store.metPeople().map((username) => [username, { username }]));
+      if (friendsOnly) known.clear();
       if (known.size) show([...known.values()]);
-      try { for (const p of (await people.friends()).people) if (p.follows) known.set(p.username, p); } catch { /* a name can still be typed */ }
+      try { for (const p of (await people.friends()).people) if (p.follows && (p.follows_you || !friendsOnly)) known.set(p.username, p); } catch { /* a name can still be typed */ }
       if (mine !== turn) return;
       if (known.size) return show([...known.values()].slice(0, 30));
     }
-    try { const { people: found } = await people.find(q); if (mine === turn) show(found, q ? "Nobody has a username that starts with that." : "Type the username of the person."); } catch (e) { if (mine === turn) show([], said(e)); }
+    try { const { people: found } = await people.find(q); if (mine === turn) show(friendsOnly ? found.filter((p) => p.follows && p.follows_you) : found, friendsOnly ? "No friend found. You're friends once you follow each other." : q ? "Nobody has a username that starts with that." : "Type the username of the person."); } catch (e) { if (mine === turn) show([], said(e)); }
   };
   const input = el("input", { type: "search", id: "share-to", placeholder: "Username", "aria-label": "Username of the person", maxLength: 21, autocomplete: "off", autocapitalize: "none", spellcheck: false, on: { input: () => { clearTimeout(timer); timer = setTimeout(look, 250); }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); look(); } } } });
   look();

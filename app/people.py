@@ -185,6 +185,8 @@ def add(api, signed_in, read, fail):
             await db.execute("delete from profiles where user_id = %s", (me[0],))
             await db.execute("delete from shares where from_user = %s", (me[0],))
             await db.execute("delete from follows where user_id = %s or followed = %s", (me[0], me[0]))
+            await db.execute("delete from groups where owner = %s", (me[0],))
+            await db.execute("delete from group_people where user_id = %s", (me[0],))
             return await mine(db, me[0])
         return await signed_in(request, work)
 
@@ -362,6 +364,7 @@ def add(api, signed_in, read, fail):
             if given.blocked:
                 await db.execute("insert into blocks (user_id, blocked) values (%s, %s) on conflict do nothing", (me[0], row[0]))
                 await db.execute("delete from follows where (user_id = %s and followed = %s) or (user_id = %s and followed = %s)", (me[0], row[0], row[0], me[0]))
+                await db.execute("delete from group_people m using groups g where g.id = m.group_id and ((g.owner = %s and m.user_id = %s) or (g.owner = %s and m.user_id = %s))", (me[0], row[0], row[0], me[0]))
             else:
                 await db.execute("delete from blocks where user_id = %s and blocked = %s", (me[0], row[0]))
             return {"ok": True}

@@ -8,6 +8,7 @@ import { search } from "./api.js";
 import { isLink, songFromLink } from "./links.js";
 import { playSongs, playButtons, queueSong } from "./player.js";
 import { sharedSection, shareSheet } from "./people.js";
+import { groupSection, groupChoices } from "./groups.js";
 import { shareSong } from "./song.js";
 import { me } from "./sync.js";
 
@@ -26,7 +27,7 @@ export function playlistWall(root, { openPlaylist, ...links }) {
   root.replaceChildren(el("ul", { className: "covers" },
     el("li", {}, el("button", { type: "button", on: { click: () => sheet("New playlist", nameForm([], openPlaylist)) } }, el("div", { className: "art newlist" }, icon("plus")), el("b", {}, "New playlist"))),
     store.playlists().map((p) => el("li", {}, p.songs.length ? playArt({ title: p.name }, { label: p.name, cover: covers(p), click: () => playSongs(p.songs) }) : covers(p), el("button", { type: "button", className: "open", on: { click: () => openPlaylist(p.id) } }, el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))),
-    document.body.dataset.accounts ? sharedSection(links) : "");
+    ...(document.body.dataset.accounts ? [groupSection(links), sharedSection(links)] : []));
 }
 
 // The rows of a playlist: song, artist, album and time on laptops.
@@ -146,7 +147,7 @@ export function addToPlaylist(songs) {
   sheet(songs.length > 1 ? `Add ${count(songs.length)}` : `Add "${songs[0].title}"`,
     lists.length > 0 && el("div", { className: "lists" }, lists.map((p) => el("button", { type: "button", className: "item", on: { click: () => add(p) } }, covers(p), el("span", {}, el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))),
     lists.length > 0 && el("h3", {}, "New playlist"),
-    nameForm(songs, null));
+    nameForm(songs, null), groupChoices(songs));
 }
 function nameForm(songs, then) {
   const input = el("input", { type: "text", id: "playlist-name", placeholder: "Playlist name", "aria-label": "Playlist name", required: true, maxLength: 80, autocomplete: "off" });
