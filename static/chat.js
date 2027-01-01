@@ -4,6 +4,8 @@ import { answer, EXAMPLES, forget } from "./brain.js";
 import { playSongs } from "./player.js";
 import { addToPlaylist } from "./playlists.js";
 import { showFriends } from "./people.js";
+import { showChats } from "./messages.js";
+import { me } from "./sync.js";
 import * as store from "./store.js";
 
 const FEW = 5;
@@ -56,8 +58,9 @@ export function showChat(root, links, country) {
   const clear = button("Clear chat", () => { talk = []; forget(); redraw(); input.focus(); }, "quiet");
   const form = el("form", { className: "ask", on: { submit: (e) => { e.preventDefault(); const text = input.value; if (busy || !text.trim()) return; input.value = ""; ask(text); } } }, input, send);
   const helper = el("div", {}, el("div", { className: "row" }, clear), log, ideas, form, el("p", { className: "soft small" }, "The helper runs in your browser. Only song and artist names it looks up go to Apple's catalogue."));
-  const friends = el("div", { className: "friends" }), on = document.body.dataset.accounts;
-  const fill = () => { const people = on && tab === "friends"; helper.hidden = people; friends.hidden = !people; if (people) showFriends(friends, links.findPeople); else redraw(); };
+  const talks = el("div"), list = el("div"), friends = el("div", { className: "friends" }, talks, list), on = document.body.dataset.accounts;
+  const fill = () => { const people = on && tab === "friends"; helper.hidden = people; friends.hidden = !people; if (people) { showChats(talks); showFriends(list, links.findPeople); } else redraw(); };
+  if (on && me.messages) tab = "friends";
   const chip = (value, text) => el("label", {}, el("input", { type: "radio", name: "chattab", value, checked: tab === value, on: { change: () => { tab = value; fill(); } } }), el("span", {}, text));
   root.replaceChildren(el("h2", { className: "title" }, "Chat"), on ? el("div", { className: "switch tabs", role: "radiogroup", "aria-label": "Show in chat" }, chip("helper", "Music helper"), chip("friends", "Friends")) : "", helper, friends);
   fill();

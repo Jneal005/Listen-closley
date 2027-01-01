@@ -5,7 +5,7 @@ import { account } from "./api.js";
 
 const { synced, syncState } = store;
 const KINDS = Object.keys(synced);
-const NOBODY = { name: "", email: null, id: null, owner: false, profile: null, unseen: 0, invites: [], groups: 0 };
+const NOBODY = { name: "", email: null, id: null, owner: false, profile: null, unseen: 0, invites: [], groups: 0, messages: 0 };
 export const me = { ...NOBODY, known: false, state: "out", at: 0, problem: "" }; // state: out, in, busy, again (signed out by the server). known: the server has been asked
 const tell = () => dispatchEvent(new Event("accountchange"));
 
@@ -62,6 +62,7 @@ function changes(state) {
   return out;
 }
 
+const hear = (got) => { for (const k of ["unseen", "invites", "groups", "messages"]) if (got[k] != null) me[k] = got[k]; };
 let again = false, running = null;
 /** Resolves to true once everything here is also in the account. */
 export function syncNow() {
@@ -89,9 +90,7 @@ async function run() {
       if (got.news.length) { takeIn(got.news, now); fresh = true; }
       if (got.saved) for (const { kind, key, now: print } of batch) { if (print) now.seen[`${kind} ${key}`] = print; else delete now.seen[`${kind} ${key}`]; }
       now.cursor = got.cursor;
-      if (got.unseen != null) me.unseen = got.unseen;
-      if (got.invites) me.invites = got.invites;
-      if (got.groups != null) me.groups = got.groups;
+      hear(got);
       if (!syncState.set(now)) throw new Error("This browser has no room left for your whole library.");
       if (got.saved && !batch.length) break;
     }
@@ -124,6 +123,17 @@ document.addEventListener("visibilitychange", () => { if (me.id && (document.hid
 addEventListener("viewchange", () => { if (me.id && document.body.dataset.view === "library" && Date.now() - me.at > 15000) syncNow(); });
 addEventListener("online", soon);
 
+/** Asks what's new from other people: every minute while someone with a profile is using the app. */
+export async function look() {
+  if (!me.id || !me.profile) return;
+  const { id } = me, was = JSON.stringify([me.unseen, me.invites, me.groups, me.messages]);
+  try { const got = await account.news(); if (me.id === id) hear(got); } catch { return; }
+  if (JSON.stringify([me.unseen, me.invites, me.groups, me.messages]) !== was) tell();
+}
+let used = Date.now();
+for (const type of ["pointerdown", "keydown", "scroll"]) addEventListener(type, () => { used = Date.now(); }, { passive: true });
+setInterval(() => { if (!document.hidden && Date.now() - used < 600000) look(); }, 60000); // easy on the free server
+
 /** Called when the app opens or comes back, and right after signing in. A phone can finish signing in in
  *  another window, so the server is asked whether this browser has a session. */
 let starting = null;
@@ -132,10 +142,10 @@ async function enter(justNow) {
   const state = syncState.get();
   if (!state && !justNow && !(await account.here().catch(() => ({}))).here) return;
   try {
-    const { id, name, email, owner, profile = null, unseen = 0, invites = [], groups = 0 } = await account.who();
+    const { id, name, email, owner, profile = null, unseen = 0, invites = [], groups = 0, messages = 0 } = await account.who();
     if (state && state.id !== id) { store.clearAll(); for (const type of ["librarychange", "playlistschange", "historychange"]) dispatchEvent(new Event(type)); } // the last person's things don't end up in this account
     if (!state || state.id !== id) syncState.set({ id, cursor: 0, seen: {} });
-    Object.assign(me, { id, name, email, owner, profile, unseen, invites, groups, state: "in" });
+    Object.assign(me, { id, name, email, owner, profile, unseen, invites, groups, messages, state: "in" });
     tell();
     await syncNow();
   } catch (e) {

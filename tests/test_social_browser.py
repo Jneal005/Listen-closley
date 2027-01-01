@@ -142,3 +142,68 @@ def test_friends_songs_and_match(pair):
     bob.evaluate("location.hash = '#discover'")
     expect(shelf).to_be_empty()
     assert ann.problems == [] and bob.problems == []
+
+
+def test_chatting(pair):
+    """Words, a song and a session, all from a chat opened on a profile."""
+    ann, bob = pair()
+    quiet(ann); quiet(bob)
+    ann.route("**/api/search?**", lambda r: r.fulfill(json={"songs": [song("Found")]}))
+    ann.evaluate("location.hash = '#person-bob'")
+    ann.get_by_role("button", name="Message", exact=True).click()
+    a, b = ann.locator("#view-message"), bob.locator("#view-message")
+    expect(a).to_contain_text("Nothing here yet")
+    ann.get_by_label("Your message").fill("Hi <b>Bob</b>"); ann.keyboard.press("Enter")
+    expect(a.locator(".said")).to_have_text(["Hi <b>Bob</b>"])
+    expect(ann.get_by_label("Your message")).to_have_value("")
+    # Bob sees a dot and finds it in Chat.
+    bob.reload(); expect(bob.locator("nav a.news[href='#chat']")).to_have_count(1)
+    bob.evaluate("location.hash = '#chat'")
+    expect(bob.locator(".chats li")).to_contain_text("1 new"); shot(bob, "chats-phone")
+    bob.locator(".chats a").click()
+    expect(b.locator(".said")).to_have_count(1); expect(bob.locator("nav a.news")).to_have_count(0)
+    b.get_by_label("Your message").fill("Hello!"); b.get_by_role("button", name="Send", exact=True).click()
+    expect(a.locator(".said")).to_have_count(2, timeout=9000)
+    # A song.
+    a.get_by_role("button", name="Send a song").click()
+    ann.locator("#send-words").fill("fo"); ann.locator("#sheet").get_by_role("button", name="Search").click()
+    ann.locator("#sheet .songitem").click()
+    expect(a.locator(".said.song")).to_contain_text("Found")
+    expect(b.locator(".said.song")).to_contain_text("Found", timeout=9000)
+    # Nothing is playing, so a song is picked first.
+    a.get_by_role("button", name="Listen together").click()
+    ann.locator("#send-words").fill("fo"); ann.locator("#sheet").get_by_role("button", name="Search").click()
+    ann.locator("#sheet .songitem").click()
+    expect(a).to_contain_text("You're listening together")
+    b.get_by_role("button", name="Join").click(timeout=9000)
+    expect(b).to_contain_text("You're listening together")
+    expect(bob.locator("#player")).to_contain_text("Found")
+    bob.wait_for_timeout(800); shot(bob, "message-phone"); shot(ann, "message")
+    a.get_by_role("button", name="Take back: Hi <b>Bob</b>").click(); ann.get_by_role("button", name="Take it back").click()
+    expect(b.locator(".said")).to_have_count(3, timeout=9000)
+    bob.evaluate("location.hash = '#chat'"); bob.wait_for_timeout(500); shot(bob, "friends-message-phone")
+    assert ann.problems == [] and bob.problems == []
+
+
+def test_a_request(world):  # noqa: F811
+    ann, bob = world.device("ann"), world.device("bob")
+    profile(ann, "ann"); profile(bob, "bob")
+    ann.evaluate("location.hash = '#person-bob'")
+    expect(ann.get_by_role("button", name="Follow bob")).to_be_visible()
+    expect(ann.get_by_role("button", name="Message", exact=True)).to_be_hidden()
+    ann.get_by_role("button", name="Follow bob").click()
+    ann.get_by_role("button", name="Message", exact=True).click()
+    a, b = ann.locator("#view-message"), bob.locator("#view-message")
+    for n in range(4):
+        ann.get_by_label("Your message").fill(f"Number {n}"); ann.keyboard.press("Enter")
+        if n < 3: expect(a.locator(".said")).to_have_count(n + 1)
+    expect(ann.locator("#toast")).to_contain_text("once @bob accepts")
+    expect(ann.get_by_label("Your message")).to_have_value("Number 3")
+    expect(a).to_contain_text("arrived as a request")
+    bob.reload(); expect(bob.locator("#toast")).to_contain_text("new message"); bob.locator("#toast a").click()
+    expect(bob.locator(".friends")).to_contain_text("Requests")
+    bob.locator(".chats a").click(); expect(b).to_contain_text("would like to chat"); bob.wait_for_timeout(600); shot(bob, "request")
+    b.get_by_role("button", name="Accept").click()
+    expect(b).not_to_contain_text("would like to chat")
+    expect(a).not_to_contain_text("arrived as a request", timeout=9000)
+    assert [p for p in ann.problems if "409" not in p] == [] and bob.problems == []

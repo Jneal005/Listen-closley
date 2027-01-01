@@ -171,6 +171,9 @@ function begin(s, songs) {
   timer = setTimeout(poll, 3000);
   changed();
 }
+export const inSession = () => on?.code ?? null;
+/** The code of the session that's on, or of a new one with what's playing. */
+export async function offer() { if (!on) await start(); return on.code; }
 async function start() {
   steer.trim(MOST);
   const { songs, spot } = steer.list(), here = position(), playing = isPlaying();
@@ -179,7 +182,7 @@ async function start() {
   begin(s, true);
   if (!media) steer.play(spot); // Apple Music's player, or nothing loaded yet: start the song in a way that can be shared
 }
-async function join(code) {
+export async function join(code) {
   steer.prime(); // while the press still counts
   if (on) await leave();
   const s = await ask(() => session.here(code, 0, true));

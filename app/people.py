@@ -133,6 +133,15 @@ async def unseen(db, me: int) -> int:
     return (await (await db.execute("select count(*) from shares s join profiles p on p.user_id = s.from_user where s.to_user = %(me)s and not s.seen and " + CLEAR, {"me": me})).fetchone())[0]
 
 
+
+async def find(db, me, username: str):
+    """Someone by username: id, username, private, picture, whether I follow them, whether they follow me. Not if either has blocked the other."""
+    if not re.fullmatch(NAME, username):
+        return None
+    return await (await db.execute(f"select p.user_id, p.username, p.private, p.picture, {TIES} from profiles p where lower(p.username) = %(who)s and " + CLEAR,
+                                   {"who": username.lower(), "me": me[0]})).fetchone()
+
+
 MATCHED, MIXED, ENOUGH = 1000, 30, 5
 lead = lambda artist: re.split(r",| & | x | feat\.? | ft\.? | with ", artist, flags=re.I)[0].strip().lower()
 
@@ -163,13 +172,6 @@ def add(api, signed_in, read, fail):
     """Adds these to the account's own routes, which see to signing in."""
     nobody = lambda: fail(404, "nobody", "Nobody here has that username.")
     unread = lambda: fail(422, "bad_request", "That couldn't be read.")
-
-    async def find(db, me, username: str):
-        """Someone by username: id, username, private, picture, whether I follow them, whether they follow me. Not if either has blocked the other."""
-        if not re.fullmatch(NAME, username):
-            return None
-        return await (await db.execute(f"select p.user_id, p.username, p.private, p.picture, {TIES} from profiles p where lower(p.username) = %(who)s and " + CLEAR,
-                                       {"who": username.lower(), "me": me[0]})).fetchone()
 
     @api.post("/profile")
     async def save_profile(request: Request):
@@ -217,6 +219,7 @@ def add(api, signed_in, read, fail):
             await db.execute("delete from shares where from_user = %s", (me[0],))
             await db.execute("delete from follows where user_id = %s or followed = %s", (me[0], me[0]))
             await db.execute("delete from groups where owner = %s", (me[0],))
+            await db.execute("delete from chats where low = %s or high = %s", (me[0], me[0]))
             await db.execute("delete from group_people where user_id = %s", (me[0],))
             return await mine(db, me[0])
         return await signed_in(request, work)
