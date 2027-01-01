@@ -111,7 +111,7 @@ async function run() {
 
 let timer = 0;
 function soon() { clearTimeout(timer); if (me.id) timer = setTimeout(syncNow, 4000); }
-const WATCHED = new Set(["found-songs", "playlists", "ratings", "history", "words", "videos"]);
+const WATCHED = new Set(["found-songs", "playlists", "ratings", "history", "words", "videos", "shows"]);
 addEventListener("stored", (e) => { if (WATCHED.has(e.detail)) soon(); });
 addEventListener("trimmed", (e) => {
   const state = syncState.get();

@@ -174,6 +174,26 @@ export function addPlayed(song) {
 }
 export const forgetPlayed = () => restorePlays([{ songs: {}, plays: [] }, []]);
 
+// ---- podcasts: shows someone follows, and where they stopped in an episode ----
+export const shows = () => { const list = read("shows", []); return Array.isArray(list) ? list : []; };
+export const followsShow = (id) => shows().some((s) => s.id === id);
+/** Follows a show or stops following it. True if it's followed now. */
+export function followShow({ id, name, by, art_url }) {
+  const on = followsShow(id);
+  write("shows", on ? shows().filter((s) => s.id !== id) : [{ id, name, by, art_url, at: Date.now() }, ...shows()].slice(0, 500));
+  return !on;
+}
+const episodes = () => { const e = read("episodes", null); return { going: e?.going ?? [], heard: e?.heard ?? [] }; }; // kept on this device
+export const startedEpisodes = () => episodes().going.map((e) => e.song);
+export const episodeAt = (id) => episodes().going.find((e) => e.song.episode === id) ?? null;
+export const heardEpisode = (id) => episodes().heard.includes(id);
+export function saveEpisode(song, time) {
+  const { going, heard } = episodes(), about = song.about?.slice(0, 400);
+  write("episodes", { going: [{ song: { ...song, about }, time: Math.round(time) }, ...going.filter((e) => e.song.episode !== song.episode)].slice(0, 30), heard: heard.filter((id) => id !== song.episode) });
+}
+export function finishEpisode({ episode }) { const { going, heard } = episodes(); write("episodes", { going: going.filter((e) => e.song.episode !== episode), heard: [episode, ...heard.filter((id) => id !== episode)].slice(0, 1000) }); }
+export function forgetEpisode(id) { const { going, heard } = episodes(); write("episodes", { going: going.filter((e) => e.song.episode !== id), heard: heard.filter((x) => x !== id) }); }
+
 // ---- for accounts: everything that follows a person between devices, as separate items ----
 const playSong = ({ title, artist, album, art_url, artist_id, album_id, genre, instrumental }) => ({ title, artist, album, art_url, artist_id, album_id, genre, instrumental });
 export const synced = {
@@ -191,6 +211,7 @@ export const synced = {
       return write("played-songs", [...last.values()]);
     },
   },
+  show: { read: () => shows().map((s) => [String(s.id), s]), write: (items) => write("shows", items.sort((a, b) => b.at - a.at)) },
   words: { read: () => Object.entries(read("words", {})).map(([k, w]) => [k, { key: k, ...w }]), write: (items) => write("words", Object.fromEntries(items.map(({ key, ...w }) => [key, w]))) },
   video: { // only videos the person chose; the others are looked up again
     read: () => Object.entries(read("videos", {})).filter(([, v]) => v.chosen).map(([k, v]) => [k, { key: k, ...v }]),
@@ -200,7 +221,7 @@ export const synced = {
 export const syncState = { get: () => read("sync", null), set: (v) => write("sync", v), forget: () => localStorage.removeItem("sync") };
 /** Takes a person's things out of this browser after they sign out. */
 export function clearAll() {
-  for (const k of [KEY, "playlists", "ratings", "history", "played-songs", "words", "videos", "searches", "met-people", "sync"]) localStorage.removeItem(k);
+  for (const k of [KEY, "playlists", "ratings", "history", "played-songs", "words", "videos", "searches", "met-people", "shows", "episodes", "sync"]) localStorage.removeItem(k);
 }
 
 // ---- settings ----

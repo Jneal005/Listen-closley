@@ -49,6 +49,10 @@ export const mixList = () => (mixes ??= get("/mixes.json").catch((e) => { mixes 
 export const mixSongs = (key, country) => get("/api/mix", { key, country });
 export const topSongs = (country, genre) => get("/api/charts", genre ? { country, genre } : { country });
 
+export const podcastTop = (country, genre) => get("/api/podcasts", genre ? { country, genre } : { country });
+export const podcastSearch = (q, country) => get("/api/podcasts", { q, country });
+export const podcast = (id, country) => get("/api/podcast", { id, country });
+
 export async function identify(clip, mode) {
   const res = await fetch(`/api/identify?mode=${mode}`, {
     method: "POST", headers: { "Content-Type": "audio/wav", "X-Passcode": encodeURIComponent(passcode.get()) },

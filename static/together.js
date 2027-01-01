@@ -175,7 +175,7 @@ export const inSession = () => on?.code ?? null;
 /** The code of the session that's on, or of a new one with what's playing. */
 export async function offer() { if (!on) await start(); return on.code; }
 async function start() {
-  if (current()?.file) throw new Error("Others can't hear your own files. Play something else first.");
+  if (current()?.file || current()?.episode) throw new Error(`${current().file ? "Your own files" : "Podcasts"} can't be heard together. Play a song first.`);
   steer.dropFiles();
   steer.trim(MOST);
   const { songs, spot } = steer.list(), here = position(), playing = isPlaying();

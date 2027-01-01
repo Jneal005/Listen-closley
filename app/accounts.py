@@ -29,7 +29,7 @@ DAYS = 180
 MAX_BODY, MAX_ITEM, MAX_ITEMS, MAX_BYTES = 3_500_000, 3_000_000, 60_000, 25_000_000
 PLAYS = 10_000  # the newest plays are kept
 PAGE_ITEMS, PAGE_BYTES = 1000, 3_000_000
-Kind = Literal["song", "playlist", "rating", "play", "words", "video"]
+Kind = Literal["song", "playlist", "rating", "play", "words", "video", "show"]
 
 TABLES = """
 create table if not exists users (id bigint generated always as identity primary key, google_id text unique, email text unique, name text not null default '',

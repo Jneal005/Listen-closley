@@ -58,7 +58,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def headers(request: Request, call_next):
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' https: data:; media-src data: blob: https://audio-ssl.itunes.apple.com; script-src 'self' https://www.youtube.com; "
+            "default-src 'self'; img-src 'self' https: data:; media-src data: blob: https:; script-src 'self' https://www.youtube.com; "
             "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://embed.music.apple.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -129,10 +129,11 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             return fail(503, problem.code, problem.message)
         return {"status": "no_match", "reason": "unknown", "mode": mode, "candidates": []}
 
-    def public(body: dict) -> JSONResponse:
+    def public(body: dict, keep: int = 21600) -> JSONResponse:
         # The same for everyone, so it can be reused instead of asking Apple again.
-        return JSONResponse(body, headers={"Cache-Control": "public, max-age=600, s-maxage=21600"})
+        return JSONResponse(body, headers={"Cache-Control": f"public, max-age=600, s-maxage={keep}"})
 
+    NO_SHOWS = "Apple's podcast directory isn't answering right now. Try again in a minute."
     unavailable = "Apple's music catalogue isn't answering right now. Try again in a minute."
 
     @app.get("/api/song")
@@ -190,6 +191,21 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             return public({"songs": [present(c) for c in songs]})
         except CatalogError:
             return fail(503, "catalog", unavailable)
+
+    @app.get("/api/podcasts")
+    async def podcasts(country: str = Query("us", pattern="^[a-z]{2}$"), genre: int | None = Query(None, ge=1, le=9999), q: str = Query("", max_length=200)):
+        try:
+            return public({"shows": await (catalog.find_shows(q, country) if q.strip() else catalog.top_shows(country, genre))})
+        except CatalogError:
+            return fail(503, "catalog", NO_SHOWS)
+
+    @app.get("/api/podcast")
+    async def one_podcast(number: int = Query(alias="id", ge=1, lt=2**53), country: str = Query("us", pattern="^[a-z]{2}$")):
+        try:
+            found = await catalog.show(number, country)
+        except CatalogError:
+            return fail(503, "catalog", NO_SHOWS)
+        return public(found, 1800) if found else fail(404, "not_found", "This podcast isn't in Apple's directory in your country.")
 
     @app.get("/api/mix")
     async def mix(key: str = Query(max_length=40), country: str = Query("us", pattern="^[a-z]{2}$")):

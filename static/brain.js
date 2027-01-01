@@ -152,7 +152,7 @@ export async function answer(text, country) {
   if (/\b(whats|what is|what song is|who is|whos) (this|playing|singing)\b|\bwhat song\b.*\bplaying\b|\bcurrent song\b|\bwho (sings|made) this\b/.test(t)) return song ? list(`That's "${song.title}" by ${song.artist}${song.album ? `, from ${song.album}` : ""}.`, [song]) : { say: "Nothing is playing in the app. To name a song around you, open Listen and press the sphere." };
   if (THIS.test(t) && /\b(like|save|love|add|instrumental|less|more|similar|dont like|hate)\b/.test(t)) {
     if (!song) return { say: "Nothing is playing right now. Play a song first." };
-    if (song.file) return { say: "That's one of your own files. It stays on this device, so I can't like it or add it to a playlist." };
+    if (song.file || song.episode) return { say: song.file ? "That's one of your own files. It stays on this device, so I can't like it or add it to a playlist." : "That's a podcast. Open its show to follow it." };
     if (/\binstrumental\b/.test(t)) { if (!canStrip(song)) return { say: "I can't look for an instrumental of this one." }; playInstrumental(song); return { say: `Looking for an instrumental of "${song.title}".` }; }
     if (/\b(less|dont like|do not like|hate)\b/.test(t)) { if (store.rating(song) >= 0) rate(song, -1); return { say: `Got it. I'll suggest less like "${song.title}".` }; }
     if (/\badd\b/.test(t)) {

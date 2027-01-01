@@ -47,10 +47,11 @@ def test_own_files(page, phone):  # noqa: F811
     view.get_by_role("button", name="Play Secret trip by Ann").click()
     clip = page.locator("#stage video")
     until(page, "document.querySelector('#stage video')?.currentTime > 0.3")
+    clip.evaluate("v => { v.playbackRate = 0.25; }")  # the clip is only 3 seconds long
     box = clip.bounding_box(); assert box["width"] >= 200 and box["height"] >= 200
     shot(page, f"file-playing-{phone}")
     page.locator("#now").get_by_role("button", name="Pause", exact=True).click(); assert clip.evaluate("v => v.paused")
-    page.locator("#now").get_by_role("button", name="Play", exact=True).click(); until(page, "!document.querySelector('#stage video').paused"); clip.evaluate("v => { v.currentTime = 0; }")
+    page.locator("#now").get_by_role("button", name="Play", exact=True).click(); until(page, "!document.querySelector('#stage video').paused"); clip.evaluate("v => { v.currentTime = 0; v.playbackRate = 1; }")
     view.get_by_role("button", name="Add Zebra to the queue").click()
     expect(clip).to_have_count(0, timeout=8000)
     expect(page.locator("#now")).to_contain_text("Zebra")

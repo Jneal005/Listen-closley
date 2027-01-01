@@ -3,6 +3,7 @@ Only text is sent (titles, artists, search words, a country code), never audio."
 from __future__ import annotations
 
 import asyncio
+import html
 import re
 import random
 import time
@@ -16,6 +17,7 @@ from .recognizers.base import Candidate, year_of
 LOOKUP = "https://itunes.apple.com/lookup"
 CHARTS = "https://rss.marketingtools.apple.com/api/v2/{country}/music/most-played/50/songs.json"
 GENRE_CHART = "https://itunes.apple.com/{country}/rss/topsongs/limit=50/genre={genre}/json"
+SHOWS = "https://itunes.apple.com/{country}/rss/toppodcasts/limit=50{genre}/json"
 UNFIT = re.compile(r"\b(live|karaoke|christmas|interview|commentary|demo|medley)\b", re.I)
 KEEP_SECONDS, KEEP_ITEMS = 6 * 3600, 300
 
@@ -34,7 +36,7 @@ class Catalog:
         self.client = client
         self.saved: dict[str, tuple[float, dict]] = {}
 
-    async def _get(self, url: str, patient: bool = True, **params) -> dict:
+    async def _get(self, url: str, patient: bool = True, keep: bool = True, **params) -> dict:
         key = str(httpx.URL(url, params=params))
         hit = self.saved.get(key)
         if hit and time.monotonic() - hit[0] < KEEP_SECONDS:
@@ -49,6 +51,8 @@ class Catalog:
             body = r.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise CatalogError from exc
+        if not keep:
+            return body
         if len(self.saved) >= KEEP_ITEMS:
             self.saved.pop(next(iter(self.saved)))
         self.saved[key] = (time.monotonic(), body)
@@ -146,6 +150,29 @@ class Catalog:
         # Christmas songs fill every style's chart in December.
         return list({(c.title.casefold(), c.artist.casefold()): c for c in reversed(songs) if c.genre != "Holiday"}.values())[::-1]
 
+    async def top_shows(self, country: str, genre: int | None) -> list[dict]:
+        entries = ((await self._get(SHOWS.format(country=country, genre=f"/genre={genre}" if genre else ""))).get("feed") or {}).get("entry") or []
+        try:
+            return [{"id": int(e["id"]["attributes"]["im:id"]), "name": e["im:name"]["label"], "by": (e.get("im:artist") or {}).get("label") or "",
+                     "art_url": big((e.get("im:image") or [{}])[-1].get("label"))} for e in (entries if isinstance(entries, list) else [entries])]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CatalogError from exc
+
+    async def find_shows(self, words: str, country: str) -> list[dict]:
+        body = await self._get(ITUNES, term=words, media="podcast", entity="podcast", limit=40, country=country)
+        return [s for s in map(show_from, body.get("results", [])) if s]
+
+    async def show(self, number: int, country: str) -> dict | None:
+        """A podcast and its newest episodes. Not kept here: the answers are large, and new episodes should show up soon."""
+        results = (await self._get(LOOKUP, keep=False, id=number, entity="podcastEpisode", limit=100, country=country)).get("results", [])
+        show = next((s for r in results if r.get("kind") == "podcast" and (s := show_from(r))), None)
+        if not show:
+            return None
+        return {**show, "episodes": [{
+            "id": r["trackId"], "title": r["trackName"], "art_url": big(r.get("artworkUrl160")), "date": r.get("releaseDate"), "seconds": (r.get("trackTimeMillis") or 0) // 1000,
+            "about": tidy(r.get("description") or ""), "url": re.sub(r"^http://", "https://", r["episodeUrl"]),
+        } for r in results if r.get("wrapperType") == "podcastEpisode" and r.get("episodeContentType") == "audio" and r.get("trackId") and r.get("trackName") and re.match(r"https?://", r.get("episodeUrl") or "")]}
+
     async def mix(self, mix: dict, country: str, day: str) -> list[Candidate]:
         """About 40 songs for one of the playlists in mixes.json: a style's chart, or a pick from a list of artists that changes daily."""
         if mix.get("genre"):
@@ -163,6 +190,18 @@ class Catalog:
             picked += dice.sample(songs, min(5, len(songs)))
         dice.shuffle(picked)
         return picked
+
+
+def show_from(r: dict) -> dict | None:
+    if not r.get("collectionId") or not r.get("collectionName"):
+        return None
+    return {"id": r["collectionId"], "name": r["collectionName"], "by": r.get("artistName") or "", "genre": r.get("primaryGenreName"), "art_url": big(r.get("artworkUrl100")), "link": r.get("collectionViewUrl")}
+
+
+def tidy(text: str) -> str:
+    """An episode's description without markup, and not longer than someone would read here."""
+    text = re.sub(r"\n{3,}", "\n\n", html.unescape(re.sub(r"<[^>]*>", " ", re.sub(r"(?i)<br\s*/?>|</p>", "\n", text)))).strip()
+    return text if len(text) <= 1200 else text[:1200].rsplit(" ", 1)[0] + "…"
 
 
 def from_feed(e: dict) -> Candidate:

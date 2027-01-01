@@ -6,6 +6,7 @@ import { load } from "./catalog.js";
 import { personalMixes, personalShelf, setShelves } from "./mixes.js";
 import { lead, thumbs, wanted } from "./ratings.js";
 import { artistPage, mixList, mixSongs, search, topSongs } from "./api.js";
+import { podcastShelf } from "./podcasts.js";
 import { friendsShelf } from "./people.js";
 import * as store from "./store.js";
 
@@ -89,7 +90,7 @@ export function showDiscover(root, { openSong, openAlbum, openMix }, country) {
     const row = (title, songs) => songs.length > 0 && shelf(title, songs, openSong);
     const made = personalShelf(mixes, openMix), sets = setShelves(openMix, country);
     if (fresh) return [el("p", { className: "soft" }, "Popular picks to start with. Like, find, play or search for a few songs and this page will follow your taste. A thumbs up or down on any song steers it too."),
-      made, friendsShelf(openSong, known), row("Popular right now", take(picks, 12)), sets];
+      made, friendsShelf(openSong, known), row("Popular right now", take(picks, 12)), podcastShelf(country), sets];
 
     // Mostly new artists from the same styles, with a few songs by the ones they know.
     const names = new Set(artists.map((a) => lead(a.name)));
@@ -108,7 +109,7 @@ export function showDiscover(root, { openSong, openAlbum, openMix }, country) {
     return [made, friendsShelf(openSong, known),
       mix.length > 0 && el("section", { className: "part" }, el("div", { className: "parthead" }, el("h3", {}, "Picked for you"), playButtons(mix)), el("ul", { className: "rows wide" }, mix.map((s) => songRow(s, openSong, { note: s.year, extra: el("div", { className: "moves" }, thumbs(s, { then: (now) => { if (now < 0) drop(s); } }), moreButton(s)) })))),
       ...artists.map((a) => row(`Because you ${a.liked ? "liked" : "listened to"} ${a.page?.name ?? a.name}`, take(a.page?.songs ?? [], 12))),
-      sets,
+      podcastShelf(country), sets,
       albums.length > 0 && el("section", { className: "part" }, el("h3", {}, "Latest from your artists"), albumGrid(albums, openAlbum, true))];
   });
 }
