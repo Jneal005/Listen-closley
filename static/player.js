@@ -98,7 +98,7 @@ async function play(i) {
     drawAll();
   }
   // A song added by its link always has a video, even when the chosen way can't play it.
-  const linked = store.videosFor(song).length > 0;
+  const linked = videosOf(song).length > 0;
   if (how === "preview" && (song.preview_url || !linked)) return playPreview(song, mine);
   if (how === "apple" && (song.links?.apple_music?.direct || !linked)) return playApple(song);
   return playYouTube(song, mine);
@@ -187,8 +187,13 @@ const youtubeScript = () => (script ??= new Promise((done, fail) => {
   document.head.append(el("script", { src: "https://www.youtube.com/iframe_api", on: { error: () => { script = null; fail(new Error()); } } }));
 }));
 
+/** Remembered videos, or the one in the song's own link, as when someone shared it. */
+function videosOf(song) {
+  const ids = store.videosFor(song), link = !ids.length && song.links?.youtube?.direct && videoIn(song.links.youtube.url);
+  return link ? [link] : ids;
+}
 async function playYouTube(song, mine) {
-  let ids = song.lyrics ?? store.videosFor(song), problem = "";
+  let ids = song.lyrics ?? videosOf(song), problem = "";
   if (!ids.length && finder) {
     try {
       ids = song.instrumental ? (await instrumentals({ ...song, title: song.title.replace(/ \(Instrumental\)$/, "") })).videos.map((v) => v.id) : (await youtubeVideos(song)).ids;

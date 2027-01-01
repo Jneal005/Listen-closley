@@ -107,6 +107,10 @@ export const searches = () => { const list = read("searches", []); return Array.
 export const addSearch = (q) => write("searches", [q, ...searches().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 20));
 export const forgetSearches = () => write("searches", []);
 
+// ---- people something was shared with, latest first ----
+export const metPeople = () => { const list = read("met-people", []); return Array.isArray(list) ? list : []; };
+export const metPerson = (name) => write("met-people", [name, ...metPeople().filter((x) => x !== name)].slice(0, 8));
+
 // ---- which YouTube video belongs to a song ----
 const MONTH = 30 * 864e5; // YouTube's rules: look again after 30 days, unless the person chose the video
 export function videosFor(song) { const v = read("videos", {})[songKey(song)]; return v && (v.chosen || Date.now() - v.at < MONTH) ? v.ids : []; }
@@ -192,7 +196,7 @@ export const synced = {
 export const syncState = { get: () => read("sync", null), set: (v) => write("sync", v), forget: () => localStorage.removeItem("sync") };
 /** Takes a person's things out of this browser after they sign out. */
 export function clearAll() {
-  for (const k of [KEY, "playlists", "ratings", "history", "played-songs", "words", "videos", "searches", "sync"]) localStorage.removeItem(k);
+  for (const k of [KEY, "playlists", "ratings", "history", "played-songs", "words", "videos", "searches", "met-people", "sync"]) localStorage.removeItem(k);
 }
 
 // ---- settings ----

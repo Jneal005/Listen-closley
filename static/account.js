@@ -3,6 +3,7 @@ import { $, el, icon, button, toast } from "./ui.js";
 import { me, begin, signOut, deleteAccount, syncNow } from "./sync.js";
 import { account } from "./api.js";
 import { all, playlists } from "./store.js";
+import { avatar } from "./people.js";
 
 let ways = []; // how the server lets people sign in: google, email
 const mail = { address: "", sent: false, busy: false, problem: "" };
@@ -72,7 +73,7 @@ export function accountPanel() {
     fill(el("h3", {}, me.name ? `Hi, ${me.name}` : "You're signed in"), me.email && el("p", { className: "soft" }, me.email), el("p", { role: "status" }, status),
       el("p", { className: "soft small" }, `On this device: ${count(all().length, "song")} and ${count(playlists().length, "playlist")}.`),
       ask === "leave" ? el("div", {}, el("p", {}, "Your latest changes aren't saved online yet. If you sign out now, they're lost."), el("div", { className: "playbuttons" }, button("Stay signed in", () => { ask = ""; syncNow(); draw(); }), button("Sign out anyway", leave(true), "outline")))
-      : ask === "delete" ? el("div", {}, el("p", {}, "This deletes your account and everything saved in it online, for good. What's in this browser stays here."), el("div", { className: "playbuttons" }, button("Keep my account", () => { ask = ""; draw(); }), button("Delete my account", run(async () => { ask = ""; await deleteAccount(); }, () => toast("Your account is deleted.")), "outline")))
+      : ask === "delete" ? el("div", {}, el("p", {}, "This deletes your account, your profile, what you shared and everything saved in it online, for good. What's in this browser stays here."), el("div", { className: "playbuttons" }, button("Keep my account", () => { ask = ""; draw(); }), button("Delete my account", run(async () => { ask = ""; await deleteAccount(); }, () => toast("Your account is deleted.")), "outline")))
       : el("div", { className: "playbuttons" }, button("Save now", () => syncNow(), "outline"), button("Sign out", leave(false), "outline"), button("Delete account", () => { ask = "delete"; draw(); }, "quiet")),
       el("p", { className: "soft small" }, "Signing out takes your music out of this browser. It stays in your account."));
   };
@@ -83,7 +84,7 @@ export function accountPanel() {
 function drawButton() {
   const b = $("person"), inside = ["in", "busy"].includes(me.state);
   b.hidden = !ways.length;
-  b.replaceChildren(inside && me.name ? el("span", {}, [...me.name][0].toUpperCase()) : icon("person"));
+  b.replaceChildren(inside && me.profile ? avatar(me.profile) : inside && me.name ? el("span", {}, [...me.name][0].toUpperCase()) : icon("person"));
   b.classList.toggle("in", inside);
   b.setAttribute("aria-label", inside ? "Your account" : "Sign in");
 }
@@ -94,8 +95,11 @@ export async function startAccount(offered, came) {
   ways = offered;
   drawButton();
   if (!ways.length) return;
+  document.body.dataset.accounts = "on";
   if (came === "notsignedin") toast("You weren't signed in. Try again.");
   await begin(came === "signedin");
+  me.known = true;
+  dispatchEvent(new Event("accountchange"));
   if (came === "signedin") welcome();
 }
 const welcome = () => { if (me.id) toast(me.name ? `Welcome, ${me.name}.` : "You're signed in."); };

@@ -5,7 +5,8 @@ import { account } from "./api.js";
 
 const { synced, syncState } = store;
 const KINDS = Object.keys(synced);
-export const me = { name: "", email: null, id: null, owner: false, state: "out", at: 0, problem: "" }; // state: out, in, busy, again (signed out by the server)
+const NOBODY = { name: "", email: null, id: null, owner: false, profile: null, unseen: 0 };
+export const me = { ...NOBODY, known: false, state: "out", at: 0, problem: "" }; // state: out, in, busy, again (signed out by the server). known: the server has been asked
 const tell = () => dispatchEvent(new Event("accountchange"));
 
 // A short fingerprint, to see what changed since the last time without keeping two copies.
@@ -88,6 +89,7 @@ async function run() {
       if (got.news.length) { takeIn(got.news, now); fresh = true; }
       if (got.saved) for (const { kind, key, now: print } of batch) { if (print) now.seen[`${kind} ${key}`] = print; else delete now.seen[`${kind} ${key}`]; }
       now.cursor = got.cursor;
+      if (got.unseen != null) me.unseen = got.unseen;
       if (!syncState.set(now)) throw new Error("This browser has no room left for your whole library.");
       if (got.saved && !batch.length) break;
     }
@@ -100,7 +102,7 @@ async function run() {
     tell();
     return done;
   } catch (e) {
-    if (e.code === "signed_out") Object.assign(me, { state: "again", id: null, owner: false }); else Object.assign(me, { state: "in", problem: e instanceof TypeError || e.name === "TimeoutError" ? "You're offline. Changes are kept here and saved later." : e.message });
+    if (e.code === "signed_out") Object.assign(me, { ...NOBODY, state: "again" }); else Object.assign(me, { state: "in", problem: e instanceof TypeError || e.name === "TimeoutError" ? "You're offline. Changes are kept here and saved later." : e.message });
     tell();
     return false;
   }
@@ -128,10 +130,10 @@ async function enter(justNow) {
   const state = syncState.get();
   if (!state && !justNow && !(await account.here().catch(() => ({}))).here) return;
   try {
-    const { id, name, email, owner } = await account.who();
+    const { id, name, email, owner, profile = null, unseen = 0 } = await account.who();
     if (state && state.id !== id) { store.clearAll(); for (const type of ["librarychange", "playlistschange", "historychange"]) dispatchEvent(new Event(type)); } // the last person's things don't end up in this account
     if (!state || state.id !== id) syncState.set({ id, cursor: 0, seen: {} });
-    Object.assign(me, { id, name, email, owner, state: "in" });
+    Object.assign(me, { id, name, email, owner, profile, unseen, state: "in" });
     tell();
     await syncNow();
   } catch (e) {
@@ -145,7 +147,7 @@ export async function signOut(anyway = false) {
   await account.signOut();
   clearTimeout(timer);
   store.clearAll();
-  Object.assign(me, { id: null, name: "", email: null, owner: false, state: "out", problem: "" });
+  Object.assign(me, { ...NOBODY, state: "out", problem: "" });
   tell();
   return true;
 }
@@ -153,6 +155,6 @@ export async function deleteAccount() {
   await account.remove();
   clearTimeout(timer);
   syncState.forget();
-  Object.assign(me, { id: null, name: "", email: null, owner: false, state: "out", problem: "" });
+  Object.assign(me, { ...NOBODY, state: "out", problem: "" });
   tell();
 }

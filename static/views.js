@@ -9,6 +9,7 @@ import { isLink, linkForm, showLink } from "./links.js";
 import { showSearchResults } from "./catalog.js";
 import { suggestBox } from "./suggest.js";
 import { accountPanel } from "./account.js";
+import { profilePanel, findPeople } from "./people.js";
 import * as store from "./store.js";
 import { topSongs } from "./api.js";
 
@@ -21,7 +22,7 @@ export function showLibrary(root, links) {
   const adder = linkForm(() => { if (look.tab === "songs") fill(); });
   const fill = () => {
     adder.hidden = look.tab !== "songs";
-    if (look.tab === "playlists") return playlistWall(body, links.openPlaylist);
+    if (look.tab === "playlists") return playlistWall(body, links);
     if (look.tab === "history") return showHistory(body, links.openSong);
     if (look.tab === "songs") return showSongs(body, links.openSong);
     // Artists and albums of the songs in the library and in playlists.
@@ -168,15 +169,17 @@ export async function showCharts(root, open) {
 
 // ---- search ----
 const last = { q: "", kind: "songs" };
+const WORDS = "Song, artist, album or YouTube link";
+const hint = () => el("p", { className: "soft" }, "Look up any song, artist or album by name, or paste a YouTube link to play that song or add it to your library.");
 export function showSearch(root, links, q) {
   if (q != null) last.q = q;
   const body = el("div", { "aria-live": "polite" });
-  const input = el("input", { type: "search", id: "search-words", placeholder: "Song, artist, album or YouTube link", "aria-label": "Song, artist, album or YouTube link", value: last.q, required: true, maxLength: 500,
+  const input = el("input", { type: "search", id: "search-words", placeholder: WORDS, "aria-label": WORDS, value: last.q, required: true, maxLength: 500,
     on: { paste: () => setTimeout(() => { if (isLink(input.value.trim())) go(); }) } }); // a pasted link needs no button
-  const go = () => { input.blur(); run(); if (last.q && !isLink(last.q)) store.addSearch(last.q); };
+  const go = () => { input.blur(); run(); if (last.q && last.kind !== "people" && !isLink(last.q)) store.addSearch(last.q); };
   const play = (song) => dispatchEvent(new CustomEvent("playfrom", { detail: { song, list: [song] } }));
   const field = suggestBox(input, {
-    country: chartCountry(), skip: isLink,
+    country: chartCountry(), skip: (text) => last.kind === "people" || isLink(text),
     play,
     pick: (item) => {
       if (item.kind === "words") return go();
@@ -184,12 +187,12 @@ export function showSearch(root, links, q) {
       if (item.kind === "artist") links.openArtist({ id: item.id }); else if (tapPlays()) play(item.song); else links.openSong(item.song);
     },
   });
-  const run = () => { last.q = input.value.trim(); kinds.hidden = isLink(last.q); if (!last.q) return; if (isLink(last.q)) showLink(body, last.q, links); else { body.asked = null; showSearchResults(body, last.q, last.kind, links); } };
+  const run = () => { last.q = input.value.trim(); kinds.hidden = isLink(last.q); input.required = last.kind !== "people"; input.placeholder = last.kind === "people" ? "Username" : WORDS; if (last.kind === "people" && !isLink(last.q)) return findPeople(body, last.q); if (!last.q) return body.replaceChildren(hint()); if (isLink(last.q)) showLink(body, last.q, links); else { body.asked = null; showSearchResults(body, last.q, last.kind, links); } };
   const chip = (value, text) => el("label", {}, el("input", { type: "radio", name: "kind", value, checked: last.kind === value, on: { change: () => { last.kind = value; run(); } } }), el("span", {}, text));
-  const kinds = el("div", { className: "switch", role: "radiogroup", "aria-label": "Look for" }, chip("songs", "Songs"), chip("artists", "Artists"), chip("albums", "Albums"));
+  const kinds = el("div", { className: "switch", role: "radiogroup", "aria-label": "Look for" }, chip("songs", "Songs"), chip("artists", "Artists"), chip("albums", "Albums"), Object.assign(chip("people", "People"), { className: "peoplechip" }));
   root.replaceChildren(el("h2", { className: "title" }, "Search"),
     el("form", { className: "bar", role: "search", on: { submit: (e) => { e.preventDefault(); go(); } } }, field, el("button", { className: "solid" }, "Search"), kinds), body);
-  if (last.q) run(); else body.append(el("p", { className: "soft" }, "Look up any song, artist or album by name, or paste a YouTube link to play that song or add it to your library."));
+  if (last.q || last.kind === "people") run(); else body.append(hint());
 }
 
 // ---- settings ----
@@ -202,7 +205,7 @@ export function showSettings(root) {
   const check = (key, title, note) => el("label", { className: "check" }, el("span", {}, el("b", {}, title), el("span", { className: "soft" }, note)),
     el("input", { type: "checkbox", checked: s[key], on: { change: (e) => store.set(key, e.target.checked) } }));
   root.replaceChildren(el("h2", { className: "title" }, "Settings"),
-    el("div", { className: "panels" }, accountPanel(), updatePanel(), el("div", { className: "panel settings" },
+    el("div", { className: "panels" }, accountPanel(), profilePanel(), updatePanel(), el("div", { className: "panel settings" },
       select("Appearance", [["auto", "Same as device"], ["light", "Light"], ["dark", "Dark"]], s.theme, (v) => { store.set("theme", v); self.applyTheme(); }),
       select("Open songs in", [["spotify", "Spotify"], ["youtube", "YouTube"], ["apple_music", "Apple Music"]], s.service, (v) => store.set("service", v)),
       check("keepTrying", "Keep trying", "If there's no match, listen again, up to 3 times. Each try uses one song lookup."),
@@ -210,7 +213,7 @@ export function showSettings(root) {
     suggestionPanel(), addPanel(),
     el("div", { className: "panel" }, el("h3", {}, "Your privacy"),
       el("p", {}, "The microphone is on only after you press the button. A playing song's clip goes to a song service to be matched. A hummed clip is matched on Listen's own server. Neither is kept. If sending fails, the clip waits in this tab until you send it again, record again or close it."),
-      el("p", {}, "Your library, playlists and settings stay in this browser, and so do song words you add and files you import. If you sign in, they're also saved in your account, so your other devices have them. Settings stay here. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),
+      el("p", {}, "Your library, playlists and settings stay in this browser, and so do song words you add and files you import. If you sign in, they're also saved in your account, so your other devices have them. If you then pick a username, other people who are signed in can see your library and playlists, unless you make your profile private. Settings stay here. Song names go to Apple's catalogue, and so do search words as you type them, to get covers, previews, charts and suggestions."),
         el("p", {}, "Discover uses your library, playlists, recent searches, thumbs up and down, and the songs you've played. Those lists, and your history in the Library, also stay in this browser or your account."), el("p", {}, el("a", { href: "/privacy.html" }, "Read the full privacy page")),
         el("p", {}, "Humming compares your tune with melodies transcribed by the ", el("a", { href: "https://www.hooktheory.com", target: "_blank", rel: "noopener noreferrer" }, "Hooktheory"), " community, from the ",
           el("a", { href: "https://github.com/chrisdonahue/sheetsage", target: "_blank", rel: "noopener noreferrer" }, "Sheet Sage"), " dataset, simplified and used under ",

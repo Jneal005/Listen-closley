@@ -1,0 +1,250 @@
+// Usernames and pictures, other people's music, and songs and playlists people share with each other.
+import { $, el, icon, button, arrive, backButton, playArt, songRow, songButtons, toast, failed } from "./ui.js";
+import { playSongs, playButtons } from "./player.js";
+import { sheet, item, covers, trackList, count, length } from "./playlists.js";
+import { me } from "./sync.js";
+import { people } from "./api.js";
+import * as store from "./store.js";
+
+const said = (e) => (e instanceof TypeError || e.name === "TimeoutError" ? "Couldn't reach the server. Check your connection." : e.message);
+const tell = () => dispatchEvent(new Event("accountchange"));
+export function avatar({ username = "", picture }, className = "") {
+  return el("span", { className: `avatar ${className}`, "aria-hidden": "true" }, picture ? el("img", { src: picture, alt: "" }) : (username[0] ?? "?").toUpperCase());
+}
+const toSettings = (text) => el("a", { href: "#settings", className: "solid", on: { click: () => $("sheet").close() } }, text);
+/** What to show instead of other people's things when this browser isn't signed in, or null. */
+const closed = () => (me.id ? null : !me.known ? el("p", { className: "soft" }, "One moment…")
+  : el("div", { className: "panel" }, el("h3", {}, "Sign in to see other people"), el("p", {}, "Profiles and sharing are for people with an account."), toSettings("Go to Settings")));
+
+// ---- your own profile, in Settings ----
+const SEEN = "Other people who are signed in can find your username and see your picture, your library and your playlists, with their names and descriptions.";
+const UNSEEN = "Nobody sees your history, favorites, thumbs, the song words you add, your email address or your Google name.";
+let form = { name: null, private: false, problem: "", busy: false, leaving: false }, blocked = null;
+const fresh = () => { form = { name: null, private: false, problem: "", busy: false, leaving: false }; blocked = null; };
+
+export function profilePanel() {
+  const box = el("div", { className: "panel", id: "profile" });
+  const draw = () => {
+    box.hidden = !me.id;
+    box.replaceChildren(...(!me.id ? [] : me.profile ? mine() : first()).filter(Boolean));
+  };
+  const act = (job, done) => async (e) => {
+    e?.preventDefault?.();
+    if (form.busy) return;
+    Object.assign(form, { busy: true, problem: "" });
+    draw();
+    try {
+      const got = await job();
+      if (got?.profile !== undefined) Object.assign(me, { profile: got.profile, unseen: got.unseen });
+      form.busy = false;
+      done?.();
+      tell();
+    } catch (err) { Object.assign(form, { busy: false, problem: said(err) }); }
+    draw();
+  };
+  const field = (value) => el("input", { type: "text", id: "username", value, required: true, minLength: 3, maxLength: 20, pattern: "[A-Za-z0-9_]+", title: "3 to 20 letters, numbers or underscores", autocomplete: "off", autocapitalize: "none", spellcheck: false, placeholder: "For example music_fan", on: { input: (e) => { form.name = e.target.value; } } });
+  const problem = () => form.problem && el("p", { role: "alert" }, form.problem);
+  const hide = (on, change) => el("label", { className: "check" }, el("span", {}, el("b", {}, "Private profile"), el("span", { className: "soft" }, "Others see only your username and picture, not your library or playlists. You can still share.")),
+    el("input", { type: "checkbox", checked: on, disabled: form.busy, on: { change } }));
+
+  const first = () => [el("h3", {}, "Your profile"), el("p", {}, "Pick a username to share songs and playlists with other people and look at theirs. Until you do, nobody can see you here."),
+    el("form", { className: "mailform", on: { submit: act(() => people.save(form.name.trim(), form.private), () => { fresh(); toast(`You're @${me.profile.username} now.`); }) } },
+      el("label", { htmlFor: "username" }, "Username"), field(form.name ?? ""),
+      el("p", { className: "soft small" }, `Once you have one: ${SEEN[0].toLowerCase()}${SEEN.slice(1)} ${UNSEEN}`),
+      hide(form.private, (e) => { form.private = e.target.checked; }), problem(),
+      el("div", { className: "playbuttons" }, el("button", { className: "solid", disabled: form.busy }, form.busy ? "One moment…" : "Create my profile")))];
+
+  const mine = () => {
+    const p = me.profile, chooser = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", on: { change: (e) => { const [file] = e.target.files; if (file) act(async () => people.picture(await shrink(file)), () => toast("Your picture is saved."))(); } } });
+    return [el("h3", {}, "Your profile"),
+      el("div", { className: "who" }, avatar(p, "big"), el("div", {}, el("b", {}, `@${p.username}`), el("span", { className: "soft" }, p.private ? "Private" : "Visible to people who are signed in"), el("a", { href: `#person-${p.username}` }, "See my profile"))),
+      el("div", { className: "playbuttons" }, el("label", { className: "outline filebutton" }, chooser, form.busy ? "One moment…" : p.picture ? "Change picture" : "Add a picture"),
+        p.picture && button("Remove picture", act(() => people.picture(null)), "quiet"),
+        form.name == null && button("Change username", () => { form.name = p.username; draw(); box.querySelector("#username").select(); }, "quiet")),
+      form.name != null && el("form", { className: "mailform", on: { submit: act(() => people.save(form.name.trim(), p.private), fresh) } }, el("label", { htmlFor: "username" }, "New username"),
+        el("div", { className: "mailrow" }, field(form.name), el("button", { className: "solid", disabled: form.busy }, "Save")), el("div", { className: "playbuttons" }, button("Keep the old one", () => { fresh(); draw(); }, "quiet"))),
+      problem(),
+      hide(p.private, (e) => { const on = e.target.checked; act(() => people.save(p.username, on), () => toast(on ? "Your library and playlists are hidden from others." : "Others can see your library and playlists."))(); }),
+      el("p", { className: "soft small" }, `${p.private ? "While it's private, others can find your username and picture." : SEEN} ${UNSEEN}`),
+      form.leaving ? el("div", {}, el("p", {}, "This removes your username and picture, and takes back everything you shared. Your music stays in your account."),
+        el("div", { className: "playbuttons" }, button("Keep my profile", () => { form.leaving = false; draw(); }), button("Remove my profile", act(() => people.leave(), () => { fresh(); toast("Your profile is gone."); }), "outline")))
+        : el("div", { className: "playbuttons" }, button("People you blocked", async () => { try { blocked = (await people.blocked()).people; } catch (e) { toast(said(e)); } draw(); }, "quiet"), button("Remove profile", () => { form.leaving = true; draw(); }, "quiet")),
+      blocked && (blocked.length ? el("ul", { className: "peoplelist" }, blocked.map((name) => el("li", {}, el("span", {}, `@${name}`), button("Unblock", async () => { try { await people.block(name, false); blocked = blocked.filter((x) => x !== name); } catch (e) { toast(said(e)); } draw(); }, "outline")))) : el("p", { className: "soft small" }, "You haven't blocked anyone."))];
+  };
+  box.redraw = draw;
+  draw();
+  return box;
+}
+// A small square picture. Drawing it again also leaves out the place and camera details a photo can hold.
+async function shrink(file) {
+  let image;
+  try { image = await createImageBitmap(file); } catch { throw new Error("That picture couldn't be opened. Try a JPG or PNG."); }
+  const size = 192, side = Math.min(image.width, image.height), canvas = el("canvas", { width: size, height: size }), pen = canvas.getContext("2d");
+  pen.fillStyle = "#fff"; pen.fillRect(0, 0, size, size);
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, size, size);
+  for (const quality of [0.85, 0.7, 0.5, 0.3]) {
+    const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+    if (data.length < 39000) return data;
+  }
+  throw new Error("That picture couldn't be made small enough. Try another one.");
+}
+let was = "";
+addEventListener("accountchange", () => {
+  // Only when the profile itself changed, so a sync in the background doesn't wipe what someone is typing.
+  const now = JSON.stringify([me.id, me.profile]);
+  if (now !== was) { if (!me.id) { fresh(); box = null; } was = now; $("profile")?.redraw(); }
+  const link = $("nav").querySelector("[href='#library']");
+  link?.classList.toggle("news", me.unseen > 0);
+  if (me.unseen > 0) link?.setAttribute("aria-label", "Library, something new was shared with you"); else link?.removeAttribute("aria-label");
+});
+
+// ---- finding people ----
+const personRow = (p, side) => el("li", {}, avatar(p), side ? el("span", {}, `@${p.username}`) : el("a", { href: `#person-${p.username}` }, el("b", {}, `@${p.username}`), p.private && el("span", { className: "soft" }, "Private")), side);
+export async function findPeople(root, q) {
+  const turn = (root.turn = root.asked = Symbol());
+  if (closed()) return root.replaceChildren(closed());
+  root.replaceChildren(el("p", { className: "soft" }, "Loading…"));
+  try {
+    const { people: found } = await people.find(q);
+    if (root.turn !== turn) return;
+    arrive();
+    root.replaceChildren(...[!me.profile && el("div", { className: "panel" }, el("p", {}, "Others can't find you yet, because you haven't picked a username."), toSettings("Pick a username")),
+      !q && found.length > 0 && el("h3", {}, "New here"),
+      found.length ? el("ul", { className: "peoplelist" }, found.map((p) => personRow(p))) : el("p", {}, q ? "Nobody has a username that starts with that." : "Nobody else has a public profile yet. Type a username to look for someone.")].filter(Boolean));
+  } catch (e) { if (root.turn === turn) root.replaceChildren(failed(e, () => findPeople(root, q))); }
+}
+
+// ---- someone's page ----
+export async function showPerson(root, id, { back, openSong, openPerson }) {
+  const [name, key] = id.split(/-(.*)/), turn = (root.turn = Symbol()), again = () => showPerson(root, id, { back, openSong, openPerson });
+  if (closed()) return root.replaceChildren(backButton(back), closed());
+  root.replaceChildren(backButton(back), el("p", { className: "soft" }, "Loading…"));
+  let p;
+  try { p = await (key ? people.playlist(name, key) : people.person(name)); } catch (e) {
+    if (root.turn === turn) root.replaceChildren(backButton(back), ["nobody", "gone"].includes(e.code) ? el("p", { className: "panel" }, e.message) : failed(e, again));
+    return;
+  }
+  if (root.turn !== turn) return;
+  arrive();
+  if (key) return root.replaceChildren(backButton(back), ...listPage(p, { by: p.username, from: `person ${name.toLowerCase()} ${key}`, openSong }));
+  const songs = [...(p.songs ?? [])], rows = el("div");
+  const draw = (next) => rows.replaceChildren(el("ol", { className: "rows wide" }, songs.map((s) => songRow(s, openSong))),
+    next != null ? el("button", { type: "button", className: "outline", on: { click: async (e) => { e.target.disabled = true; try { const more = await people.person(name, next); songs.push(...more.songs); draw(more.next); } catch (err) { e.target.disabled = false; toast(said(err)); } } } }, "Show more") : "");
+  const page = [backButton(back), el("div", { className: "artisthead personhead" }, avatar(p, "huge"), el("div", {}, el("h2", { tabIndex: -1 }, `@${p.username}`),
+    el("p", { className: "soft" }, p.songs ? `${count(p.total)} and ${p.playlists.length} ${p.playlists.length === 1 ? "playlist" : "playlists"}` : "Private profile"))),
+    el("div", { className: "playbuttons personbuttons" }, button("Copy link to this profile", () => copy(`${location.origin}/#person-${p.username}`), "outline"),
+      p.you ? el("a", { href: "#settings", className: "outline" }, "Change my profile") : button("Block or report", () => keepAway(p, back), "quiet")),
+    p.you && el("p", { className: "soft" }, p.private ? "Your profile is private, so others see only your username and picture." : "This is what others see.")];
+  if (!p.songs) page.push(el("p", { className: "panel" }, `@${p.username} keeps their library and playlists private.`));
+  else {
+    draw(p.next);
+    page.push(el("section", { className: "part" }, el("h3", {}, "Playlists"), p.playlists.length ? el("ul", { className: "covers" }, p.playlists.map((l) => card(l, () => openPerson(`${p.username}-${l.key}`), () => people.playlist(name, l.key)))) : el("p", { className: "soft" }, "No playlists yet.")),
+      el("section", { className: "part" }, el("h3", {}, "Library"), songs.length ? playButtons(songs) : el("p", { className: "soft" }, "No songs yet."), rows));
+  }
+  root.replaceChildren(...page.filter(Boolean));
+}
+async function copy(text) { try { await navigator.clipboard.writeText(text); toast("Link copied. It works for people who are signed in."); } catch { toast(text); } }
+function keepAway(p, back) {
+  const run = (job, words, then) => async () => { try { await job(); $("sheet").close(); toast(words); then?.(); } catch (e) { toast(said(e)); } };
+  const why = el("input", { type: "text", id: "why", maxLength: 300, placeholder: "What's wrong? (optional)", "aria-label": "What's wrong?" });
+  sheet(`@${p.username}`, el("p", { className: "soft" }, "If you block someone, you can't see each other or share anything. They aren't told."),
+    item("close", "Block", run(() => people.block(p.username, true), `@${p.username} is blocked. You can undo it in Settings.`, () => { box = null; back(); })),
+    el("h3", {}, "Report"), el("p", { className: "soft" }, "For a username, picture or name that shouldn't be here. It goes to the person who runs Listen."),
+    el("form", { className: "bar", on: { submit: (e) => { e.preventDefault(); run(() => people.report(p.username, why.value.trim()), "Thank you. Your report was sent.")(); } } }, why, el("button", { className: "outline" }, "Send report")));
+}
+
+// ---- a playlist that belongs to someone else ----
+function card(list, open, load, more = []) {
+  const play = async () => { try { const { songs } = await load(); songs.length ? playSongs(songs) : toast("This playlist is empty."); } catch (e) { toast(said(e)); } };
+  return el("li", {}, list.count ? playArt({ title: list.name }, { label: list.name, cover: covers(list), click: play }) : covers(list),
+    el("button", { type: "button", className: "open", on: { click: open } }, el("b", {}, list.name, list.new && el("i", { className: "new" }, "New")), el("span", { className: "soft" }, [list.from && `from @${list.from}`, count(list.count)].filter(Boolean).join(", "))), ...more);
+}
+function listPage(p, { by, from, openSong, shared }) {
+  const spot = el("span");
+  const draw = () => {
+    const mine = store.playlists().find((x) => x.from === from);
+    spot.replaceChildren(mine ? el("a", { href: `#playlist-${mine.id}`, className: "outline" }, "Open my copy") : el("button", { type: "button", className: "outline", on: { click: () => {
+      if (!store.makePlaylist(p.name, p.songs, from)) return toast("This browser is out of space for playlists.");
+      toast(`"${p.name}" is now in your playlists.`);
+      draw();
+    } } }, icon("plus"), "Save to my playlists"));
+  };
+  draw();
+  return [el("div", { className: "playlisthead" }, p.songs.length ? playArt({ title: p.name }, { label: p.name, cover: covers(p), click: () => playSongs(p.songs) }) : covers(p), el("div", { className: "about" },
+    el("h2", { tabIndex: -1 }, p.name), p.note && el("p", {}, p.note), el("p", { className: "soft" }, shared ? "Shared by " : "Playlist by ", el("a", { href: `#person-${by}` }, `@${by}`), `, ${[count(p.songs.length), length(p.songs)].filter(Boolean).join(", ")}`),
+    el("div", { className: "playbuttons" }, p.songs.length > 0 && [...playButtons(p.songs).children, spot], shared))),
+  p.songs.length ? trackList(p.songs, { openSong }) : el("p", { className: "panel" }, "This playlist is empty.")];
+}
+
+// ---- shared with you: under Playlists in the Library ----
+let box = null, asked = 0, asking = null; // what was shared, kept for a minute
+async function inbox() {
+  if (box && !me.unseen && Date.now() - asked < 60000) return box;
+  return (asking ??= people.shares().then((got) => {
+    box = got; asked = Date.now();
+    if (got.list.some((s) => s.new)) people.sharesSeen().then(() => { me.unseen = 0; tell(); }, () => {});
+    return box;
+  }).finally(() => { asking = null; }));
+}
+const drop = async (id) => { try { await people.unshare(id); } catch (e) { toast(said(e)); return false; } if (box) box.list = box.list.filter((s) => s.id !== id); toast("Removed."); return true; };
+export function sharedSection({ openSong, openShared }) {
+  const body = el("div"), root = el("section", { className: "part shared" }, el("h3", {}, "Shared with you"), body);
+  const draw = () => {
+    const lists = box.list.filter((s) => s.kind === "playlist"), songs = box.list.filter((s) => s.kind === "song");
+    const remove = (s) => el("button", { type: "button", className: "round", "aria-label": `Remove ${s.name ?? s.song.title} from Shared`, on: { click: async () => { if (await drop(s.id)) draw(); } } }, icon("close"));
+    body.replaceChildren(...[!me.profile && el("p", {}, "People can share with you once you ", el("a", { href: "#settings" }, "pick a username"), "."),
+      me.profile && !box.list.length && el("p", { className: "soft" }, `Nothing yet. Tell friends your username, @${me.profile.username}, and what they share shows up here.`),
+      lists.length > 0 && el("ul", { className: "covers" }, lists.map((s) => card(s, () => openShared(s.id), () => people.share(s.id), [remove(s)]))),
+      songs.length > 0 && el("ul", { className: "rows wide" }, songs.map((s) => { const row = songRow(s.song, openSong, { note: `from @${s.from}`, extra: el("div", { className: "moves" }, songButtons(s.song), remove(s)) }); if (s.new) row.querySelector("b").append(el("i", { className: "new" }, "New")); return row; }))].filter(Boolean));
+  };
+  if (!me.id) body.replaceChildren(el("p", { className: "soft" }, !me.known ? "One moment…" : "Sign in to share songs and playlists with other people. ", me.known && el("a", { href: "#settings" }, "Go to Settings")));
+  else if (box && !me.unseen) { draw(); inbox().then(() => body.isConnected && draw(), () => {}); }
+  else { body.replaceChildren(el("p", { className: "soft" }, "Loading…")); inbox().then(draw, (e) => body.replaceChildren(failed(e, () => root.replaceWith(sharedSection({ openSong, openShared }))))); }
+  return root;
+}
+export async function showShared(root, id, { back, openSong }) {
+  const turn = (root.turn = Symbol());
+  if (closed()) return root.replaceChildren(backButton(back), closed());
+  root.replaceChildren(backButton(back), el("p", { className: "soft" }, "Loading…"));
+  try {
+    const p = await people.share(id);
+    if (root.turn !== turn) return;
+    arrive();
+    root.replaceChildren(backButton(back), ...listPage({ ...p, songs: p.songs ?? [p.song], name: p.name ?? p.song.title }, { by: p.from, from: `shared ${id}`, openSong, shared: button("Remove from Shared", async () => { if (await drop(Number(id))) back(); }, "quiet") }));
+  } catch (e) { if (root.turn === turn) root.replaceChildren(backButton(back), e.code === "gone" ? el("p", { className: "panel" }, e.message) : failed(e, () => showShared(root, id, { back, openSong }))); }
+}
+
+// ---- sharing something ----
+/** `what`: { name, note, songs }, a playlist, or { song }. `link` shares it outside the app instead. */
+export function shareSheet(what, link) {
+  const name = what.name ?? what.song.title, songs = what.song ? [what.song] : what.songs;
+  const other = link && el("div", {}, el("h3", {}, "Outside Listen"), item("share", "Share a link to the song", () => { $("sheet").close(); link(); }));
+  if (!me.id) return sheet(`Share "${name}"`, el("p", {}, "Sign in to share this with other people on Listen."), toSettings("Go to Settings"), other);
+  if (!me.profile) return sheet(`Share "${name}"`, el("p", {}, "Pick a username first, so people know who it's from."), toSettings("Pick a username"), other);
+  if (!songs.length || songs.length > 1000) return toast(songs.length ? "A playlist can be shared with up to 1,000 songs." : "Add some songs to this playlist first.");
+  const list = el("ul", { className: "peoplelist", "aria-live": "polite" }), sent = new Set();
+  const send = (p) => async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true; b.textContent = "Sending…";
+    try {
+      await people.give({ to: p.username, kind: what.song ? "song" : "playlist", name, note: what.note ?? "", songs: songs.map(store.keep) });
+      sent.add(p.username); b.textContent = "Sent";
+      store.metPerson(p.username);
+      toast(`Shared with @${p.username}.`);
+    } catch (err) { b.disabled = false; b.textContent = "Send"; note.textContent = said(err); note.hidden = false; }
+  };
+  const note = el("p", { role: "alert", hidden: true });
+  const show = (found, none) => list.replaceChildren(...(found.length ? found.map((p) => personRow(p, el("button", { type: "button", className: "solid", "aria-label": `Send to ${p.username}`, disabled: sent.has(p.username), on: { click: send(p) } }, sent.has(p.username) ? "Sent" : "Send"))) : [el("li", { className: "soft" }, none)]));
+  let timer, turn = 0;
+  const look = async () => {
+    const q = input.value.trim(), mine = ++turn;
+    note.hidden = true;
+    const known = q ? [] : store.metPeople().map((username) => ({ username }));
+    if (known.length) return show(known);
+    try { const { people: found } = await people.find(q); if (mine === turn) show(found, q ? "Nobody has a username that starts with that." : "Type the username of the person to share with."); } catch (e) { if (mine === turn) show([], said(e)); }
+  };
+  const input = el("input", { type: "search", id: "share-to", placeholder: "Username", "aria-label": "Username of the person to share with", maxLength: 21, autocomplete: "off", autocapitalize: "none", spellcheck: false, on: { input: () => { clearTimeout(timer); timer = setTimeout(look, 250); }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); look(); } } } });
+  sheet(`Share "${name}"`, el("p", { className: "soft" }, what.song ? "It shows up under Library, Playlists, Shared with you." : `They get a copy with ${count(songs.length)}, as it is now.`), input, note, list, other);
+  look();
+}

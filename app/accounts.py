@@ -2,7 +2,7 @@
 
 Off unless DATABASE_URL is set, with the Google keys, the mail settings or both. No passwords are
 stored. Every query is limited to the user the session cookie belongs to; the browser never
-says whose data it wants."""
+says whose data it wants. What people can see of each other is in people.py."""
 from __future__ import annotations
 
 import base64
@@ -20,7 +20,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from . import mail
+from . import mail, people
 from .config import Settings
 
 log = logging.getLogger("uvicorn.error")
@@ -101,7 +101,7 @@ class Store:
         async with await psycopg.AsyncConnection.connect(self.url, connect_timeout=10, prepare_threshold=None) as db:
             if not self.ready:
                 await db.execute("select pg_advisory_xact_lock(7311)")  # two copies starting at once
-                await db.execute(TABLES)
+                await db.execute(TABLES + people.TABLES)
                 await db.commit()
                 self.ready = True
             yield db
@@ -352,7 +352,7 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
     @api.get("")
     async def who(request: Request):
         async def work(db, me):
-            return {"id": str(me[0]), "name": me[1], "email": me[3], "owner": await owns(db, me)}
+            return {"id": str(me[0]), "name": me[1], "email": me[3], "owner": await owns(db, me)} | await people.mine(db, me[0])
         return await signed_in(request, work)
 
     @api.get("/here")
@@ -410,7 +410,7 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
             if news:
                 return {"news": news, "cursor": since, "more": more, "saved": False}
             if not asked.changes:
-                return {"news": [], "cursor": rev, "more": False, "saved": True}
+                return {"news": [], "cursor": rev, "more": False, "saved": True, "unseen": await people.unseen(db, mine)}
             values = {(c.kind, c.key): None if c.value is None else json.dumps(c.value, ensure_ascii=False, separators=(",", ":")) for c in asked.changes}
             if any(v and len(v.encode()) > MAX_ITEM for v in values.values()):
                 return fail(413, "too_big", "One playlist is too big to keep online.")
@@ -427,4 +427,5 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
             return {"news": [], "cursor": rev + len(values), "more": False, "saved": True}
         return await signed_in(request, work, lock=True)
 
+    people.add(api, signed_in, read, fail)
     return api

@@ -86,6 +86,7 @@ It reads mp3, flac, ogg and wav. Run it again after adding songs. It recognises 
   one button adds a whole one to your playlists.
 - **Playlists:** make them in the Library, or from the three dots next to any song. Edit, reorder, shuffle and queue songs.
 - **Instrumentals:** finds an existing version without vocals on YouTube and plays it. Uses one YouTube search. If there's none, it says so.
+- **Profiles and sharing:** signed-in people can pick a username and picture, look at each other's library and playlists, and share copies of songs and playlists, which land under Library, Playlists, Shared with you. Nothing shows before a username is picked, and a private profile shows only the username and picture. History, favorites, thumbs, pasted words, email and Google names are never given out (`app/people.py`, `static/people.js`). People can block and report; reports land in the owner's suggestion list.
 - **Suggestions:** a box in Settings that anyone can use. They are stored in the accounts database without a name, limited per place and per day. Only a user with `owner` set to true in the `users` table sees the list.
 - **Lyrics:** shows the words of the song that's playing in one of five animations, in time with it. You add the words once per song (plain, a timed .lrc file, or a transcript copied from YouTube, times included)
   and they stay in your browser. Timing starts as a guess; press the line you hear to line it up, or tap along. Showing lyrics automatically needs a license,

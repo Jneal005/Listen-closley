@@ -20,6 +20,10 @@ async function mine(path, method = "GET", body) {
   return got;
 }
 export const account = { here: () => mine("/here"), who: () => mine(""), signOut: () => mine("/signout", "POST"), remove: () => mine("", "DELETE"), sendCode: (email) => mine("/code", "POST", { email }), checkCode: (code) => mine("/code/check", "POST", { code }), suggest: (text, website) => mine("/suggestions", "POST", { text, website }), suggestions: () => mine("/suggestions"), suggestionDone: (id, done) => mine(`/suggestions/${id}`, "POST", { done }), sync: (cursor, changes) => mine("/sync", "POST", { cursor, changes }) };
+const at = (name) => `/people/${encodeURIComponent(name)}`;
+export const people = { save: (username, hidden) => mine("/profile", "POST", { username, private: hidden }), leave: () => mine("/profile", "DELETE"), picture: (picture) => mine("/picture", "POST", { picture }), find: (q) => mine(`/people?q=${encodeURIComponent(q)}`),
+  person: (name, start = 0) => mine(`${at(name)}?start=${start}`), playlist: (name, key) => mine(`${at(name)}/playlists/${encodeURIComponent(key)}`), block: (name, blocked) => mine(`${at(name)}/block`, "POST", { blocked }), report: (name, why) => mine(`${at(name)}/report`, "POST", { why }), blocked: () => mine("/blocked"),
+  give: (what) => mine("/shares", "POST", what), shares: () => mine("/shares"), share: (id) => mine(`/shares/${id}`), sharesSeen: () => mine("/shares/seen", "POST"), unshare: (id) => mine(`/shares/${id}`, "DELETE") };
 export const loadConfig = () => get("/api/config");
 export const songDetails = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200) });
 export const songCover = ({ title, artist }) => get("/api/song", { title: title.slice(0, 200), artist: artist.slice(0, 200), brief: true });

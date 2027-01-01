@@ -67,7 +67,7 @@ def world(tmp_path, monkeypatch, inbox):
     server.should_exit = True
     thread.join(5)
     with psycopg.connect(URL, autocommit=True) as db:
-        db.execute("drop table if exists items, sessions, users, codes, suggestions")
+        db.execute("drop table if exists items, sessions, users, codes, suggestions, profiles, shares, blocks")
 
 
 def enter(page):
@@ -239,3 +239,114 @@ def test_suggestion_box(world):
     ann.get_by_role("button", name="Sign out").click()
     expect(ann.locator("#suggestions")).not_to_contain_text("Sent in")
     assert guest.problems + ann.problems == []
+
+
+def profile(page, name, private=False):
+    page.evaluate("location.hash = '#settings'")
+    page.get_by_label("Username", exact=True).fill(name)
+    if private:
+        page.get_by_label("Private profile").check()
+    page.get_by_role("button", name="Create my profile").click()
+    expect(page.locator("#profile .who b")).to_have_text(f"@{name}")
+
+
+def shot(page, name):
+    import os
+    if os.getenv("SHOTS"):
+        page.wait_for_timeout(900)
+        page.screenshot(path=f"{os.environ['SHOTS']}/{name}.png")
+
+
+def test_profiles_and_sharing(world, tmp_path):
+    tune = lambda t: {"title": t, "artist": "Band", "links": {"youtube": {"url": "https://www.youtube.com/watch?v=abcdefghijk", "direct": True}}}
+    ann = world.device("ann", found_songs=[entry("Ann song", 5, True), entry("Second", 3)], playlists=[{"id": 1, "name": "Road trip", "note": "Windows down", "at": 1, "songs": [tune("One"), tune("Two")]}])
+    bob = world.device("bob")
+    bob.set_viewport_size({"width": 390, "height": 844})
+    # Without usernames nobody is there.
+    bob.goto(world.url + "/#search"); bob.locator(".peoplechip").click()
+    expect(bob.locator("#view-search")).to_contain_text("Nobody else has a public profile yet")
+    shot(ann, "profile-new")
+    ann.get_by_label("Username", exact=True).fill("listen")
+    ann.get_by_role("button", name="Create my profile").click()
+    expect(ann.locator("#profile [role=alert]")).to_contain_text("can't be used")
+    profile(ann, "ann_1")
+    # A picture is made small and square before it's sent.
+    from PIL import Image
+    Image.effect_noise((1600, 900), 90).convert("RGB").save(tmp_path / "me.png")
+    ann.locator("#profile input[type=file]").set_input_files(tmp_path / "me.png")
+    expect(ann.locator("#person img")).to_be_visible()
+    assert ann.evaluate("(async () => { const i = new Image(); i.src = document.querySelector('#person img').src; await i.decode(); return [i.width, i.height, i.src.length < 41000]; })()") == [192, 192, True]
+    shot(ann, "profile-mine")
+    # Bob finds Ann, sees the library and playlists, and keeps a playlist.
+    profile(bob, "bob")
+    bob.evaluate("location.hash = '#search'")
+    bob.locator("#search-words").fill("ann"); bob.get_by_role("button", name="Search", exact=True).click()
+    shot(bob, "people-phone")
+    bob.get_by_role("link", name="@ann_1").click()
+    view = bob.locator("#view-person")
+    expect(view.locator("h2")).to_have_text("@ann_1")
+    expect(view.locator(".rows .open b")).to_have_text(["Ann song", "Second"])
+    shot(bob, "person-phone")
+    view.get_by_role("button", name="Road trip").last.click()
+    expect(view).to_contain_text("Windows down")
+    expect(view.locator(".tracklist.rows li")).to_have_count(2)
+    shot(bob, "list-phone")
+    view.get_by_role("button", name="Save to my playlists").click()
+    expect(view.get_by_role("link", name="Open my copy")).to_be_visible()
+    assert names(bob) == {"Road trip": ["One", "Two"]}
+    # Ann shares a song and a playlist.
+    ann.evaluate("location.hash = '#playlist-1'")
+    ann.get_by_role("button", name="Share", exact=True).click()
+    ann.get_by_label("Username of the person").fill("bo")
+    shot(ann, "share")
+    ann.get_by_role("button", name="Send to bob").click()
+    expect(ann.locator("#toast")).to_have_text("Shared with @bob.")
+    ann.keyboard.press("Escape")
+    ann.evaluate("location.hash = '#library'")
+    ann.locator(".tabs label", has_text="Songs").click()
+    ann.get_by_role("button", name="More for Ann song").click()
+    ann.locator("#sheet").get_by_role("button", name="Share", exact=True).click()
+    ann.get_by_role("button", name="Send to bob").click()  # someone they shared with before
+    expect(ann.get_by_role("button", name="Send to bob")).to_have_text("Sent")
+    # Bob sees both, marked as new, with a dot on Library until then.
+    bob.evaluate("location.hash = '#settings'"); save(bob)
+    expect(bob.locator("nav a.news")).to_have_count(1)
+    bob.evaluate("location.hash = '#library'"); bob.locator(".tabs label", has_text="Playlists").click()
+    shared = bob.locator(".shared")
+    expect(shared.locator(".new")).to_have_count(2)
+    expect(shared).to_contain_text("from @ann_1")
+    shared.scroll_into_view_if_needed(); shot(bob, "shared-phone")
+    expect(bob.locator("nav a.news")).to_have_count(0)
+    shared.locator(".covers .open").click()
+    expect(bob.locator("#view-shared")).to_contain_text("Shared by @ann_1")
+    bob.get_by_role("button", name="Remove from Shared").click()
+    expect(bob.locator(".shared .covers")).to_have_count(0)
+    # Private closes it all but the name.
+    ann.evaluate("location.hash = '#settings'")
+    ann.get_by_label("Private profile").check()
+    expect(ann.locator("#profile .who")).to_contain_text("Private")
+    bob.goto(world.url + "/#person-ann_1"); bob.reload()
+    expect(bob.locator("#view-person")).to_contain_text("keeps their library and playlists private")
+    expect(bob.locator("#view-person .rows")).to_have_count(0)
+    bob.get_by_role("button", name="Block or report").click(); shot(bob, "block-phone")
+    bob.get_by_role("button", name="Block", exact=True).click()
+    expect(bob.locator("#toast")).to_contain_text("is blocked")
+    bob.evaluate("location.hash = '#person-ann_1'")
+    expect(bob.locator("#view-person")).to_contain_text("Nobody here has that username")
+    bob.evaluate("location.hash = '#settings'")
+    bob.get_by_role("button", name="People you blocked").click(); bob.get_by_role("button", name="Unblock").click()
+    expect(bob.locator("#profile")).to_contain_text("You haven't blocked anyone")
+    assert ann.problems == [] and bob.problems == []
+
+
+def test_people_need_an_account(world):
+    page = world.device("ann", sign_in=False, playlists=[{"id": 1, "name": "Mine", "at": 1, "songs": [{"title": "One", "artist": "Band"}]}])
+    expect(page.locator("#profile")).to_be_hidden()
+    page.evaluate("location.hash = '#person-bob'")
+    expect(page.locator("#view-person")).to_contain_text("Sign in to see other people")
+    page.evaluate("location.hash = '#library'"); page.locator(".tabs label", has_text="Playlists").click()
+    expect(page.locator(".shared")).to_contain_text("Sign in to share")
+    page.evaluate("location.hash = '#playlist-1'")
+    page.get_by_role("button", name="Share", exact=True).click()
+    expect(page.locator("#sheet")).to_contain_text("Sign in to share this")
+    assert page.problems == []

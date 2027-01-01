@@ -394,6 +394,7 @@ textarea { width: 100%; padding: .8rem .9rem; border: 1.5px solid var(--line); b
 .google { display: inline-flex; align-items: center; gap: .75rem; min-height: 48px; padding: 0 1.25rem 0 1rem; border: 1px solid #747775; border-radius: 14px; background: #fff; color: #1f1f1f; font-weight: 600; text-decoration: none; }
 .mailform { display: grid; gap: .5rem; width: 100%; margin-top: .5rem; }
 .mailform label { font-weight: 600; }
+.mailform .check { font-weight: 400; }
 .mailform [role=alert] { color: var(--coral-ink, inherit); font-weight: 600; }
 .trap { position: absolute; left: -99rem; width: 1px; height: 1px; opacity: 0; }
 .sentin { width: 100%; border-top: 1px solid var(--line); margin-top: .75rem; padding-top: 1rem; }
@@ -409,6 +410,42 @@ textarea { width: 100%; padding: .8rem .9rem; border: 1.5px solid var(--line); b
 .plain h1.title { font-size: 2.25rem; }
 .plain h2 { margin: 1.5rem 0 .35rem; font-size: 1.2rem; font-weight: 700; }
 .plain p + p { margin-top: .6rem; }
+
+/* people */
+.avatar { flex: none; display: grid; place-items: center; width: 2.75rem; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: var(--accent); color: var(--on); font-weight: 750; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar.big { width: 5rem; font-size: 2rem; }
+.avatar.huge { width: clamp(5rem, 16vw, 8rem); font-size: 2.75rem; }
+.artisthead .avatar { background: var(--on); color: var(--accent); }
+#person .avatar { width: 100%; }
+.personhead h2 { font-size: clamp(1.5rem, 5vw, 3rem); overflow-wrap: anywhere; line-height: 1.1; }
+.personbuttons { margin: 1rem 0 .5rem; }
+#profile { justify-items: stretch; }
+#profile[hidden] { display: none; }
+#profile .check { justify-content: space-between; margin: .25rem 0; }
+#profile .playbuttons { align-items: center; gap: .25rem 1rem; }
+.who { display: flex; align-items: center; gap: 1rem; }
+.who b, .who .soft, .who a { display: block; overflow-wrap: anywhere; }
+.who a { font-weight: 650; text-underline-offset: 3px; }
+.filebutton { position: relative; cursor: pointer; }
+.filebutton input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.filebutton:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.peoplelist { list-style: none; margin: .5rem 0; padding: 0; }
+.peoplelist li { display: flex; align-items: center; gap: .9rem; min-height: 4rem; border-top: 1px solid var(--line); }
+.peoplelist li > a, .peoplelist li > span:not(.avatar) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.peoplelist li > a { align-self: stretch; display: grid; align-content: center; color: inherit; text-decoration: none; }
+.peoplelist li > a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.peoplelist .solid, .peoplelist .outline { min-height: 44px; padding: .4rem 1rem; }
+#sheet > input { width: 100%; margin-top: .75rem; }
+#sheet [role=alert] { margin-top: .5rem; font-weight: 600; }
+#sheet h3 { margin-top: 1rem; }
+.new { margin-left: .5rem; padding: .1rem .45rem; border-radius: 7px; background: var(--accent); color: var(--on); font-style: normal; font-size: .75rem; font-weight: 700; text-decoration: none; display: inline-block; }
+.shared .covers { margin-bottom: 1.25rem; }
+.shared .covers li { position: relative; }
+.shared .covers .round { position: absolute; top: .25rem; right: .25rem; width: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--panel); color: var(--ink); opacity: .92; }
+body:not([data-accounts]) .peoplechip { display: none; }
+nav a.news { position: relative; }
+nav a.news::after { content: ""; position: absolute; top: .3rem; left: calc(50% + .8rem); width: .6rem; height: .6rem; border-radius: 50%; background: var(--coral); border: 2px solid var(--panel); box-sizing: content-box; }
 
 /* bringing in a library */
 .lead { max-width: 44rem; }

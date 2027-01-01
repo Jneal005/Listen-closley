@@ -11,6 +11,7 @@ import { showChat } from "./chat.js";
 import { showBring } from "./bring.js";
 import { watch } from "./fillin.js";
 import { startAccount, lookAgain } from "./account.js";
+import { me } from "./sync.js";
 import { startSuggestions } from "./suggestions.js";
 import { startUpdates } from "./update.js";
 import { drawAdd, micSteps } from "./install.js";
@@ -18,6 +19,7 @@ import { showLyrics } from "./lyrics.js";
 import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent, queueSong } from "./player.js";
 import { showPlaylist, songMenu, addToPlaylist } from "./playlists.js";
+import { showPerson, showShared } from "./people.js";
 import { showArtist, showAlbum } from "./catalog.js";
 
 const TEXT = {
@@ -45,6 +47,8 @@ const links = {
   openArtist: (who) => visit(who.id ? `#artist-${who.id}` : "#artist", { artist: who }),
   openAlbum: ({ id }) => visit(`#album-${id}`, {}),
   openPlaylist: (id) => visit(`#playlist-${id}`, {}),
+  openPerson: (id) => visit(`#person-${id}`, {}),
+  openShared: (id) => visit(`#shared-${id}`, {}),
   openImport: () => visit("#import", {}),
   openMix: (mix) => (mix.songs ? visit("#mix", { mix }) : visit(`#mix-${mix.key}`, {})), // ones made for you travel with the page
   back: () => history.back(),
@@ -60,11 +64,12 @@ function visit(hash, data) {
 function go() {
   const here = history.state ?? {}, [, name, id] = location.hash.match(/^#([a-z]+)(?:-([\w-]+))?$/) ?? [];
   const who = id ? { id } : here.artist;
-  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist") && id) || name === "lyrics" || name === "import" || (name === "mix" && (id || here.mix)) ? name : "listen";
+  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist" || name === "person" || name === "shared") && id) || name === "lyrics" || name === "import" || (name === "mix" && (id || here.mix)) ? name : "listen";
   stopPreview();
+  if ($("sheet").open) $("sheet").close();
   arrive();
   document.body.dataset.view = view;
-  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "lyrics", "import"]) $(`view-${part}`).hidden = part !== view;
+  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "person", "shared", "lyrics", "import"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   const root = $(`view-${view}`), back = here.inside ? links.back : () => { location.hash = "#listen"; };
   if (view === "listen") { drawAdd(); showLatest(); showPopular(); draw(); }
@@ -81,6 +86,8 @@ function go() {
   if (view === "album") showAlbum(root, id, { ...links, back });
   if (view === "playlist") showPlaylist(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#library"; } });
   if (view === "mix") showMix(root, id, id ? null : here.mix, chartCountry(), { ...links, back: here.inside ? links.back : () => { location.hash = "#discover"; } });
+  if (view === "person") showPerson(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#search"; } });
+  if (view === "shared") showShared(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#library"; } });
   if (view === "song") { root.dataset.song = key(here.song); showSong(root, here.song, { ...links, open: openSong, back }); }
   scrollTo(0, 0);
   if (here.y) returnTo(here.y, performance.now() + 2500);
@@ -343,6 +350,15 @@ setState("idle");
 const fromGoogle = () => { const came = location.hash.match(/^#settings-(signedin|notsignedin)$/)?.[1]; if (came) history.replaceState(null, "", "#settings"); return came; };
 const came = fromGoogle();
 addEventListener("hashchange", () => { const now = fromGoogle(); if (now) lookAgain(now); });
+let whose = ""; // pages that depend on who is signed in
+addEventListener("accountchange", () => {
+  const { view } = document.body.dataset, now = `${me.id} ${me.known} ${me.profile?.username}`;
+  if (now === whose) return;
+  whose = now;
+  if (view === "person" || view === "shared") go();
+  if (view === "search" && document.querySelector("[name=kind]:checked")?.value === "people") showSearch($("view-search"), links);
+  if (view === "library" && !document.querySelector("#view-library input:focus")) showLibrary($("view-library"), links);
+});
 addEventListener("syncedin", () => { // new things from another device: show them, unless someone is busy on the page
   const { view } = document.body.dataset;
   if (view === "listen") showLatest();

@@ -7,6 +7,9 @@ import { suggestBox } from "./suggest.js";
 import { search } from "./api.js";
 import { isLink, songFromLink } from "./links.js";
 import { playSongs, playButtons, queueSong } from "./player.js";
+import { sharedSection, shareSheet } from "./people.js";
+import { shareSong } from "./song.js";
+import { me } from "./sync.js";
 
 export const count = (n) => `${n} ${n === 1 ? "song" : "songs"}`;
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -19,10 +22,11 @@ export function covers(list) {
   return el("div", { className: `mosaic of${shown.length === 4 ? 4 : 1}`, "aria-hidden": "true" }, shown.length ? shown.map((s) => art(s)) : art({ title: list.name }));
 }
 
-export function playlistWall(root, openPlaylist) {
+export function playlistWall(root, { openPlaylist, ...links }) {
   root.replaceChildren(el("ul", { className: "covers" },
     el("li", {}, el("button", { type: "button", on: { click: () => sheet("New playlist", nameForm([], openPlaylist)) } }, el("div", { className: "art newlist" }, icon("plus")), el("b", {}, "New playlist"))),
-    store.playlists().map((p) => el("li", {}, p.songs.length ? playArt({ title: p.name }, { label: p.name, cover: covers(p), click: () => playSongs(p.songs) }) : covers(p), el("button", { type: "button", className: "open", on: { click: () => openPlaylist(p.id) } }, el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))));
+    store.playlists().map((p) => el("li", {}, p.songs.length ? playArt({ title: p.name }, { label: p.name, cover: covers(p), click: () => playSongs(p.songs) }) : covers(p), el("button", { type: "button", className: "open", on: { click: () => openPlaylist(p.id) } }, el("b", {}, p.name), el("span", { className: "soft" }, count(p.songs.length)))))),
+    document.body.dataset.accounts ? sharedSection(links) : "");
 }
 
 // The rows of a playlist: song, artist, album and time on laptops.
@@ -95,6 +99,7 @@ export function showPlaylist(root, id, { back, openSong }) {
         el("p", { className: "soft" }, [count(p.songs.length), length(p.songs), `updated ${new Date(p.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`].filter(Boolean).join(", ")),
         el("div", { className: "playbuttons" }, p.songs.length > 0 && !editing && [...playButtons(p.songs).children],
           button(editing ? "Done" : "Edit", () => { editing = !editing; draw(); }, editing ? "solid" : "outline"),
+          !editing && p.songs.length > 0 && document.body.dataset.accounts && el("button", { type: "button", className: "outline", on: { click: () => shareSheet(list()) } }, icon("share"), "Share"),
           editing && button("Delete playlist", () => { const all = store.playlists(); store.savePlaylists(all.filter((x) => x.id !== p.id)); back(); undoable(`"${p.name}" deleted.`, () => { store.savePlaylists([...store.playlists(), p]); dispatchEvent(new Event("popstate")); }); }, "quiet")))),
       rows(p));
     drawResults();
@@ -111,7 +116,7 @@ export function sheet(title, ...parts) {
   box.replaceChildren(el("div", { className: "sheethead" }, el("h2", {}, title), el("button", { type: "button", className: "round", "aria-label": "Close", on: { click: () => box.close() } }, icon("close"))), ...parts.filter(Boolean));
   if (!box.open) box.showModal();
 }
-const item = (name, text, click) => el("button", { type: "button", className: "item", on: { click } }, icon(name), text);
+export const item = (name, text, click) => el("button", { type: "button", className: "item", on: { click } }, icon(name), text);
 
 export function songMenu(songs, { openSong, remove } = {}) {
   const [song] = songs, done = (fn) => () => { $("sheet").close(); fn(); };
@@ -120,6 +125,8 @@ export function songMenu(songs, { openSong, remove } = {}) {
     item("next", "Play next", done(() => queueSong(song, true))),
     item("queue", "Add to queue", done(() => queueSong(song, false))),
     item("plus", "Add to a playlist", () => addToPlaylist(songs)),
+    !store.find(song) && item("library", "Add to library", done(() => { if (store.add(store.keep(song), "saved")) toast(`"${song.title}" is in your library.`); else toast("This browser won't save the song. Private browsing may be on."); })),
+    me.id && item("share", "Share", () => shareSheet({ song }, () => shareSong(song))),
     canStrip(song) && item("note", "Play an instrumental", done(() => playInstrumental(song))),
     item("thumbup", store.rating(song) > 0 ? "Take back thumbs up" : "More like this", done(() => rate(song, 1))),
     item("thumbdown", store.rating(song) < 0 ? "Take back thumbs down" : "Less like this", done(() => rate(song, -1))),

@@ -1,0 +1,337 @@
+"""Usernames, pictures, looking at each other's music, and sharing songs and playlists.
+
+Nothing of an account shows to anyone until its owner picks a username. A private profile shows only the
+username and picture. History, thumbs, likes, pasted words, email addresses and Google names are never given
+out here. What one person gives another goes through `clean_song`, so it can't carry odd links or extra fields."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+from urllib.parse import urlsplit
+
+from fastapi import Request
+from pydantic import BaseModel, Field
+
+TABLES = """
+create table if not exists profiles (user_id bigint primary key references users(id) on delete cascade, username text not null, private boolean not null default false,
+  picture bytea, created timestamptz not null default now());
+create unique index if not exists profiles_name on profiles (lower(username) text_pattern_ops);
+create table if not exists shares (id bigint generated always as identity primary key, from_user bigint not null references users(id) on delete cascade,
+  to_user bigint not null references users(id) on delete cascade, kind text not null, key text not null, value text not null, seen boolean not null default false,
+  created timestamptz not null default now(), unique (from_user, to_user, kind, key));
+create index if not exists shares_to on shares(to_user);
+create table if not exists blocks (user_id bigint not null references users(id) on delete cascade, blocked bigint not null references users(id) on delete cascade, primary key (user_id, blocked));
+create index if not exists blocks_other on blocks(blocked);
+"""
+NAME = r"[A-Za-z0-9_]{3,20}"
+RESERVED = {"listen", "admin", "administrator", "owner", "support", "help", "official", "settings", "moderator", "staff", "security", "system", "team", "everyone", "nobody", "apple", "google", "youtube", "spotify"}
+PICTURE = 30_000
+PAGE, LISTS, SONGS, FOUND = 200, 300, 1000, 20
+A_DAY, FROM_ONE, INBOX = 100, 50, 500  # shares one person can send a day, have waiting with someone, and have in all
+
+
+class Profile(BaseModel):
+    username: str = Field(pattern=f"^{NAME}$")
+    private: bool
+
+
+class Picture(BaseModel):
+    picture: str | None = Field(max_length=PICTURE * 2)
+
+
+class Blocked(BaseModel):
+    blocked: bool
+
+
+class Report(BaseModel):
+    why: str = Field(default="", max_length=300)
+
+
+class Share(BaseModel):
+    to: str = Field(pattern=f"^{NAME}$")
+    kind: str = Field(pattern="^(song|playlist)$")
+    name: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=400)
+    songs: list[dict] = Field(min_length=1, max_length=SONGS)
+
+
+CONTROL = re.compile(r"[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+words = lambda v, most: CONTROL.sub(" ", v).strip()[:most] if isinstance(v, str) else ""
+HOSTS = {"spotify": {"open.spotify.com"}, "youtube": {"www.youtube.com", "youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}, "apple_music": {"music.apple.com", "itunes.apple.com"}}
+
+
+def address(url, allowed) -> str | None:
+    """The address, if it's a plain https one on a site we expect."""
+    if not isinstance(url, str) or len(url) > 1000 or re.search(r"[\s\\\x00-\x1f\x7f-\uffff]", url):
+        return None
+    try:
+        u = urlsplit(url)
+        fine = u.scheme == "https" and u.netloc == u.hostname and allowed(u.hostname)
+    except ValueError:
+        return None
+    return url if fine else None
+
+
+def clean_song(song) -> dict | None:
+    """Only what's needed to show and play a song."""
+    if not isinstance(song, dict) or not (title := words(song.get("title"), 300)) or not (artist := words(song.get("artist"), 300)):
+        return None
+    out = {"title": title, "artist": artist, "album": words(song.get("album"), 300), "genre": words(song.get("genre"), 80),
+           "art_url": address(song.get("art_url"), lambda h: h.endswith(".mzstatic.com") or h == "i.ytimg.com"),
+           "preview_url": address(song.get("preview_url"), lambda h: h == "audio-ssl.itunes.apple.com")}
+    for k, most in (("year", 9999), ("seconds", 86400)):
+        v = song.get(k)
+        if str(v).isascii() and str(v).isdigit() and len(str(v)) < 6 and 0 < int(v) <= most:
+            out[k] = str(v) if isinstance(v, str) else int(v)
+    for k in ("artist_id", "album_id"):
+        if re.fullmatch(r"[0-9]{1,20}", str(song.get(k))):
+            out[k] = song[k] if isinstance(song[k], str) else int(song[k])
+    for k in ("instrumental", "bare"):
+        if song.get(k) is True:
+            out[k] = True
+    links = song.get("links") if isinstance(song.get("links"), dict) else {}
+    kept = {k: {"url": url, "direct": v.get("direct") is True} for k, v in links.items()
+            if k in HOSTS and isinstance(v, dict) and (url := address(v.get("url"), lambda h, k=k: h in HOSTS[k]))}
+    if kept:
+        out["links"] = kept
+    return {k: v for k, v in out.items() if v}
+
+
+clean = lambda songs: [s for s in map(clean_song, songs if isinstance(songs, list) else []) if s]
+same = lambda s: f"{s['title']}\n{s['artist']}".lower()
+shown = lambda picture: "data:image/jpeg;base64," + base64.b64encode(picture).decode() if picture else None
+# What the person asking and the other one have blocked, either way round.
+CLEAR = "not exists (select 1 from blocks b where (b.user_id = p.user_id and b.blocked = %(me)s) or (b.user_id = %(me)s and b.blocked = p.user_id))"
+# The fields of a playlist's list, without its songs. Values are always JSON, but a browser could have sent any shape.
+COVERS = "(select json_agg(x) from (select x from json_array_elements(case json_typeof(value::json->'songs') when 'array' then value::json->'songs' else '[]' end) x limit 12) t)"
+LENGTH = "case json_typeof(value::json->'songs') when 'array' then json_array_length(value::json->'songs') else 0 end"
+
+
+async def mine(db, me: int) -> dict:
+    """What a person's own devices need to know."""
+    row = await (await db.execute("select username, private, picture from profiles where user_id = %s", (me,))).fetchone()
+    return {"profile": {"username": row[0], "private": row[1], "picture": shown(row[2])} if row else None, "unseen": await unseen(db, me)}
+
+
+async def unseen(db, me: int) -> int:
+    return (await (await db.execute("select count(*) from shares s join profiles p on p.user_id = s.from_user where s.to_user = %(me)s and not s.seen and " + CLEAR, {"me": me})).fetchone())[0]
+
+
+def add(api, signed_in, read, fail):
+    """Adds these to the account's own routes, which see to signing in."""
+    nobody = lambda: fail(404, "nobody", "Nobody here has that username.")
+    unread = lambda: fail(422, "bad_request", "That couldn't be read.")
+
+    async def find(db, me, username: str):
+        """Someone by username: id, username, private, picture. Not if either has blocked the other."""
+        if not re.fullmatch(NAME, username):
+            return None
+        return await (await db.execute("select p.user_id, p.username, p.private, p.picture from profiles p where lower(p.username) = %(who)s and " + CLEAR,
+                                       {"who": username.lower(), "me": me[0]})).fetchone()
+
+    @api.post("/profile")
+    async def save_profile(request: Request):
+        given = await read(request, Profile)
+
+        async def work(db, me):
+            import psycopg
+            if not given:
+                return fail(422, "bad_username", "A username is 3 to 20 letters, numbers or underscores, without spaces.")
+            old = await (await db.execute("select username from profiles where user_id = %s", (me[0],))).fetchone()
+            if given.username.lower() in RESERVED and not (old and old[0].lower() == given.username.lower()):
+                return fail(409, "taken", "That username can't be used. Try another.")
+            try:
+                await db.execute("insert into profiles (user_id, username, private) values (%s, %s, %s) on conflict (user_id) do update set username = excluded.username, private = excluded.private",
+                                 (me[0], given.username, given.private))
+            except psycopg.errors.UniqueViolation:
+                await db.rollback()
+                return fail(409, "taken", "Someone already has that username. Try another.")
+            return await mine(db, me[0])
+        return await signed_in(request, work, lock=True)
+
+    @api.post("/picture")
+    async def save_picture(request: Request):
+        given = await read(request, Picture, PICTURE * 2)
+
+        async def work(db, me):
+            image = None
+            if not given:
+                return fail(413, "bad_picture", "That picture is too big.")
+            if given.picture:
+                try:
+                    image = base64.b64decode(given.picture, validate=True)
+                except ValueError:
+                    return unread()
+                if len(image) > PICTURE or not image.startswith(b"\xff\xd8\xff") or not image.endswith(b"\xff\xd9"):
+                    return fail(422, "bad_picture", "That picture can't be used. Try another one.")
+            done = await (await db.execute("update profiles set picture = %s where user_id = %s returning 1", (image, me[0]))).fetchone()
+            return await mine(db, me[0]) if done else fail(409, "no_username", "Pick a username first.")
+        return await signed_in(request, work)
+
+    @api.delete("/profile")
+    async def remove_profile(request: Request):
+        async def work(db, me):
+            await db.execute("delete from profiles where user_id = %s", (me[0],))
+            await db.execute("delete from shares where from_user = %s", (me[0],))
+            return await mine(db, me[0])
+        return await signed_in(request, work)
+
+    @api.get("/people")
+    async def people(request: Request, q: str = ""):
+        """By the start of a username; without words, the newest public profiles."""
+        async def work(db, me):
+            start = q.strip().lstrip("@").lower()
+            if start and not re.fullmatch(r"[a-z0-9_]{1,20}", start):
+                return {"people": []}
+            like = start.replace("_", r"\_") + "%"
+            rows = await (await db.execute("select p.username, p.private, p.picture from profiles p where p.user_id <> %(me)s and " + CLEAR +
+                                           (" and lower(p.username) like %(like)s order by lower(p.username)" if start else " and not p.private order by p.created desc") + " limit %(most)s",
+                                           {"me": me[0], "like": like, "most": FOUND})).fetchall()
+            return {"people": [{"username": u, "private": private, "picture": shown(picture)} for u, private, picture in rows]}
+        return await signed_in(request, work)
+
+    @api.get("/people/{username}")
+    async def person(request: Request, username: str, start: int = 0):
+        async def work(db, me):
+            who = await find(db, me, username)
+            if not who:
+                return nobody()
+            out = {"username": who[1], "private": who[2], "picture": shown(who[3]), "you": who[0] == me[0]}
+            if who[2] and not out["you"]:
+                return out
+            total = (await (await db.execute("select count(*) from items where user_id = %s and kind = 'song' and value is not null", (who[0],))).fetchone())[0]
+            rows = await (await db.execute("select value::json->'song' from items where user_id = %s and kind = 'song' and value is not null order by (value::json->'at')::text desc nulls last, key offset %s limit %s",
+                                           (who[0], max(0, min(start, 10**6)), PAGE))).fetchall()
+            out |= {"total": total, "songs": clean([r[0] for r in rows]), "next": start + PAGE if start + PAGE < total else None}
+            if not start:
+                lists = await (await db.execute(f"select key, value::json->'name', {LENGTH}, {COVERS} from items where user_id = %s and kind = 'playlist' and value is not null"
+                                                " order by (value::json->'at')::text desc nulls last, key limit %s", (who[0], LISTS))).fetchall()
+                out["playlists"] = [{"key": key, "name": words(name, 200) or "Playlist", "count": n, "songs": clean(few)} for key, name, n, few in lists]
+            return out
+        return await signed_in(request, work)
+
+    @api.get("/people/{username}/playlists/{key}")
+    async def one_playlist(request: Request, username: str, key: str):
+        async def work(db, me):
+            who = await find(db, me, username)
+            if not who or (who[2] and who[0] != me[0]):
+                return nobody()
+            row = await (await db.execute("select value from items where user_id = %s and kind = 'playlist' and key = %s and value is not null", (who[0], key[:16]))).fetchone()
+            if not row:
+                return fail(404, "gone", "This playlist isn't here any more.")
+            return {"username": who[1]} | playlist(json.loads(row[0]))
+        return await signed_in(request, work)
+
+    def playlist(p: dict) -> dict:
+        return {"name": words(p.get("name"), 200) or "Playlist", "note": words(p.get("note"), 400), "songs": clean(p.get("songs"))}
+
+    # ---- sharing ----
+    @api.post("/shares")
+    async def share(request: Request):
+        given = await read(request, Share, 1_500_000)
+
+        async def work(db, me):
+            if not given:
+                return fail(422, "bad_request", f"That can't be shared. A playlist can have up to {SONGS} songs.")
+            if not await (await db.execute("select 1 from profiles where user_id = %s", (me[0],))).fetchone():
+                return fail(409, "no_username", "Pick a username first, so they know who it's from.")
+            to, songs = await find(db, me, given.to), clean(given.songs)
+            if not to:
+                return nobody()
+            if to[0] == me[0]:
+                return fail(422, "yourself", "That's you. Pick someone else.")
+            if not songs or (given.kind == "song" and len(songs) != 1):
+                return unread()
+            value = songs[0] if given.kind == "song" else playlist({"name": given.name, "note": given.note, "songs": songs})
+            key = same(songs[0]) if given.kind == "song" else value["name"].lower()
+            # This person's row is locked, so shares sent at the same moment are all counted.
+            today, old = await (await db.execute("select count(*) filter (where created > now() - interval '1 day'), coalesce(bool_or(to_user = %s and kind = %s and key = %s), false) from shares where from_user = %s",
+                                                 (to[0], given.kind, key, me[0]))).fetchone()
+            inbox, waiting = await (await db.execute("select count(*), count(*) filter (where from_user = %s) from shares where to_user = %s", (me[0], to[0]))).fetchone()
+            if today >= A_DAY:
+                return fail(429, "wait", "That's a lot of sharing for one day. Try again tomorrow.")
+            if not old and (waiting >= FROM_ONE or inbox >= INBOX):
+                return fail(429, "full", f"{to[1]} has too many shared things waiting. They need to remove some first.")
+            await db.execute("insert into shares (from_user, to_user, kind, key, value) values (%s, %s, %s, %s, %s) on conflict (from_user, to_user, kind, key)"
+                             " do update set value = excluded.value, seen = false, created = now()", (me[0], to[0], given.kind, key, json.dumps(value, ensure_ascii=False, separators=(",", ":"))))
+            return {"ok": True, "to": to[1]}
+        return await signed_in(request, work, lock=True)
+
+    @api.get("/shares")
+    async def shares(request: Request):
+        async def work(db, me):
+            rows = await (await db.execute(f"select s.id, s.kind, s.seen, extract(epoch from s.created)::bigint, p.username, case s.kind when 'song' then value end, value::json->'name', {LENGTH}, {COVERS}"
+                                           " from shares s join profiles p on p.user_id = s.from_user where s.to_user = %(me)s and " + CLEAR + " order by s.created desc, s.id desc", {"me": me[0]})).fetchall()
+            faces = await (await db.execute("select p.username, p.picture from profiles p where p.user_id in (select from_user from shares where to_user = %s)", (me[0],))).fetchall()
+            senders = {r[4] for r in rows}
+            return {"list": [{"id": i, "kind": kind, "new": not seen, "at": at, "from": who} | ({"song": json.loads(song)} if kind == "song" else {"name": name, "count": n, "songs": few or []})
+                             for i, kind, seen, at, who, song, name, n, few in rows], "pictures": {who: shown(p) for who, p in faces if p and who in senders}}
+        return await signed_in(request, work)
+
+    @api.get("/shares/{number}")
+    async def one_share(request: Request, number: int):
+        async def work(db, me):
+            row = await (await db.execute("select p.username, s.kind, s.value from shares s join profiles p on p.user_id = s.from_user where s.id = %(id)s and s.to_user = %(me)s and " + CLEAR,
+                                          {"id": number if 0 < number < 2**63 else 0, "me": me[0]})).fetchone()
+            if not row:
+                return fail(404, "gone", "This isn't here any more.")
+            return {"from": row[0], "kind": row[1]} | ({"song": json.loads(row[2])} if row[1] == "song" else json.loads(row[2]))
+        return await signed_in(request, work)
+
+    @api.post("/shares/seen")
+    async def see_all(request: Request):
+        async def work(db, me):
+            await db.execute("update shares set seen = true where to_user = %s and not seen", (me[0],))
+            return {"ok": True}
+        return await signed_in(request, work)
+
+    @api.delete("/shares/{number}")
+    async def remove_share(request: Request, number: int):
+        async def work(db, me):
+            await db.execute("delete from shares where id = %s and to_user = %s", (number if 0 < number < 2**63 else 0, me[0]))
+            return {"ok": True}
+        return await signed_in(request, work)
+
+    # ---- keeping people away ----
+    @api.get("/blocked")
+    async def blocked(request: Request):
+        async def work(db, me):
+            rows = await (await db.execute("select p.username from blocks b join profiles p on p.user_id = b.blocked where b.user_id = %s order by lower(p.username)", (me[0],))).fetchall()
+            return {"people": [r[0] for r in rows]}
+        return await signed_in(request, work)
+
+    @api.post("/people/{username}/block")
+    async def block(request: Request, username: str):
+        given = await read(request, Blocked)
+
+        async def work(db, me):
+            if not given:
+                return unread()
+            row = await (await db.execute("select user_id from profiles where lower(username) = %s and user_id <> %s", (username.lower()[:20], me[0]))).fetchone()
+            if not row:
+                return nobody()
+            if given.blocked:
+                await db.execute("insert into blocks (user_id, blocked) values (%s, %s) on conflict do nothing", (me[0], row[0]))
+            else:
+                await db.execute("delete from blocks where user_id = %s and blocked = %s", (me[0], row[0]))
+            return {"ok": True}
+        return await signed_in(request, work)
+
+    @api.post("/people/{username}/report")
+    async def report(request: Request, username: str):
+        """Lands in the owner's suggestion list. Who sent it isn't shown, and is forgotten after a day."""
+        given = await read(request, Report)
+
+        async def work(db, me):
+            row = await (await db.execute("select username from profiles where lower(username) = %s", (username.lower()[:20],))).fetchone()
+            if not given or not row:
+                return nobody()
+            place = hashlib.sha256(f"report {me[0]}".encode()).hexdigest()
+            near = (await (await db.execute("select count(*) from suggestions where place = %s and created > now() - interval '1 day'", (place,))).fetchone())[0]
+            if near >= 5:
+                return fail(429, "wait", "That's enough reports for today. Thank you.")
+            await db.execute("insert into suggestions (text, place) values (%s, %s)", (f"Report about the profile {row[0]}: {words(given.why, 300) or 'no reason given'}", place))
+            return {"ok": True}
+        return await signed_in(request, work, lock=True)

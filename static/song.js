@@ -4,6 +4,8 @@ import { playSongs } from "./player.js";
 import { addToPlaylist } from "./playlists.js";
 import { instrumentalButton } from "./instrumental.js";
 import { thumbs } from "./ratings.js";
+import { shareSheet } from "./people.js";
+import { me } from "./sync.js";
 import * as store from "./store.js";
 import { songDetails } from "./api.js";
 
@@ -29,7 +31,7 @@ export function showSong(root, song, { open, back, openArtist, openAlbum }) {
       draw(more, loading);
       root.querySelector("[aria-label=Favorite]").focus();
     } } }, icon("heart"));
-    const share = el("button", { type: "button", className: "round", "aria-label": "Share", on: { click: () => shareSong(song) } }, icon("share"));
+    const share = el("button", { type: "button", className: "round", "aria-label": "Share", on: { click: () => (me.id ? shareSheet({ song }, () => shareSong(song)) : shareSong(song)) } }, icon("share"));
     const del = entry && el("button", { type: "button", className: "round", "aria-label": "Delete from library", on: { click: () => {
       const before = store.all();
       store.remove(song); draw(more, loading);
@@ -97,8 +99,8 @@ function preview(song) {
   return el("div", {}, b, el("p", { className: "soft small" }, "Preview provided courtesy of iTunes"));
 }
 
-async function shareSong(song) {
-  const url = (["apple_music", "spotify", "youtube"].map((k) => song.links[k]).find((l) => l.direct) ?? song.links.youtube).url;
+export async function shareSong(song) {
+  const links = store.links(song), url = (["apple_music", "spotify", "youtube"].map((k) => links[k]).find((l) => l.direct) ?? links.youtube).url;
   const text = `${song.title} by ${song.artist}`;
   try {
     if (navigator.share) await navigator.share({ title: song.title, text, url });
