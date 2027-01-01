@@ -234,7 +234,7 @@ def test_notifications(pair, world):  # noqa: F811
         cdp.send("ServiceWorker.deliverPushMessage", {"origin": world.url, "registrationId": seen[-1], "data": opened(world.pushed[-1].content, phone).decode()})
         bob.wait_for_timeout(700)
     bob.evaluate("location.hash = '#chat'"); bob.locator("#view-chat label", has_text="Friends").click()
-    expect(bob.locator(".offer")).to_contain_text("Know when a friend writes"); bob.wait_for_timeout(500); shot(bob, "notify-offer")
+    expect(bob.locator(".offer")).to_contain_text("Know about messages and friend requests"); bob.wait_for_timeout(500); shot(bob, "notify-offer")
     bob.evaluate("location.hash = '#settings'")
     panel = bob.locator("#notifications")
     panel.get_by_role("button", name="Turn on notifications").click()
@@ -263,4 +263,34 @@ def test_notifications(pair, world):  # noqa: F811
     bob.get_by_role("button", name="Sign out").click(); expect(panel).to_be_hidden()
     bob.wait_for_timeout(500); assert bob.evaluate("JSON.parse(localStorage.settings).notify") is False
     ask(ann, "/chats/bob", "POST", kind="text", text="Five"); assert len(world.pushed) == before
+    assert ann.problems == [] and bob.problems == []
+
+
+def test_friend_requests(world):  # noqa: F811
+    ann, bob = world.device("ann"), world.device("bob")
+    bob.set_viewport_size({"width": 390, "height": 844})
+    profile(ann, "ann"); profile(bob, "bob")
+    ann.evaluate("location.hash = '#person-bob'")
+    add = lambda: ann.get_by_role("button", name="Add as a friend: bob")
+    add().click(); expect(ann.locator("#toast")).to_contain_text("Friend request sent to @bob")
+    ann.get_by_role("button", name="Take back the friend request to bob").click(); add().click()
+    expect(ann.get_by_role("button", name="Take back")).to_have_text("Requested"); shot(ann, "asked")
+    # Bob sees it when he opens Listen, and in Chat.
+    bob.reload(); expect(bob.locator("#toast")).to_contain_text("You have a friend request"); expect(bob.locator("nav a.news[href='#chat']")).to_have_count(1)
+    bob.locator("#toast a").click()
+    row = bob.locator(".friends section", has_text="Friend requests (1)"); expect(row).to_contain_text("@ann"); bob.wait_for_timeout(600); shot(bob, "asks-phone")
+    assert bob.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    row.get_by_role("button", name="Ignore").click()
+    expect(row).to_have_count(0); expect(bob.locator("nav a.news")).to_have_count(0)
+    bob.evaluate("location.hash = '#person-ann'"); bob.get_by_role("button", name="Add as a friend: ann").click()
+    expect(bob.locator("#toast")).to_contain_text("You and @ann are friends now"); expect(bob.get_by_role("button", name="Friends with ann")).to_be_visible()
+    bob.wait_for_timeout(400); shot(bob, "friend-phone")
+    bob.get_by_role("button", name="Friends with ann").click(); bob.get_by_role("button", name="Remove friend").click()
+    expect(bob.get_by_role("button", name="Add as a friend: ann")).to_be_visible()
+    # Accepting on her page, which is where a notification leads.
+    ann.reload(); add().click(); bob.reload()
+    bob.get_by_role("button", name="Accept the friend request from ann").click()
+    expect(bob.get_by_role("button", name="Message", exact=True)).to_be_visible()
+    expect(bob.locator("nav a.news")).to_have_count(0)
+    ann.reload(); expect(ann.get_by_role("button", name="Friends with bob")).to_be_visible()
     assert ann.problems == [] and bob.problems == []

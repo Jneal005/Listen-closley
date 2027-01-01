@@ -57,7 +57,7 @@ def new(google, tmp_path):
     if URL:
         import psycopg
         with psycopg.connect(URL, autocommit=True) as db:
-            db.execute("drop table if exists pushes, server_keys, items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, chats, messages, groups, group_people, group_songs, rooms, room_people, room_invites, room_reactions")
+            db.execute("drop table if exists friend_asks, pushes, server_keys, items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, chats, messages, groups, group_people, group_songs, rooms, room_people, room_invites, room_reactions")
 
 
 def sign_in(c, google, who):
@@ -277,7 +277,7 @@ def test_older_databases_are_brought_up_to_date(new, google, inbox):
     with psycopg.connect(URL, autocommit=True) as db:
         db.execute("create table users (id bigint generated always as identity primary key, google_id text not null unique, name text not null default '', rev bigint not null default 0, created timestamptz not null default now())")
         db.execute("insert into users (google_id, name) values ('ann', 'Ann')")
-    assert new("ann").get("/api/account", headers=OURS).json() == {"id": "1", "name": "Ann", "email": None, "owner": False, "profile": None, "unseen": 0, "invites": [], "groups": 0, "messages": 0}
+    assert new("ann").get("/api/account", headers=OURS).json() == {"id": "1", "name": "Ann", "email": None, "owner": False, "profile": None, "unseen": 0, "invites": [], "groups": 0, "messages": 0, "asks": 0}
     c = new(**MAIL)
     ask(c, "ann@mail.test")
     assert check(c, inbox[0][1][:6]).status_code == 200

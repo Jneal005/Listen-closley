@@ -7,8 +7,8 @@ const windows = () => clients.matchAll({ type: "window", includeUncontrolled: tr
 addEventListener("push", (e) => e.waitUntil((async () => {
   let what = {};
   try { what = e.data.json(); } catch { /* shown without words */ }
-  const { title = "Listen", body = "You have a new message.", url = "/#chat", tag = "chat", count } = what, open = await windows();
-  for (const c of open) c.postMessage({ news: url });
+  const { title = "Listen", body = "You have a new message.", url = "/#chat", tag = "chat", count, told } = what, open = await windows();
+  for (const c of open) c.postMessage({ news: url, say: told && `${title}: ${body}` });
   // Listen itself shows it if it's in front. Apple's browsers need a notification every time.
   if (!APPLE && tag !== "test" && open.some((c) => c.focused && c.visibilityState === "visible")) return;
   await registration.showNotification(title, { body, tag, renotify: true, icon: "/icon-192.png", data: { url } });

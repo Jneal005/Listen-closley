@@ -61,7 +61,7 @@ export function showChat(root, links, country) {
   const helper = el("div", {}, el("div", { className: "row" }, clear), log, ideas, form, el("p", { className: "soft small" }, "The helper runs in your browser. Only song and artist names it looks up go to Apple's catalogue."));
   const talks = el("div"), list = el("div"), friends = el("div", { className: "friends" }, notifyOffer(), talks, list), on = document.body.dataset.accounts;
   const fill = () => { const people = on && tab === "friends"; helper.hidden = people; friends.hidden = !people; if (people) { showChats(talks); showFriends(list, links.findPeople); } else redraw(); };
-  if (on && me.messages) tab = "friends";
+  if (on && me.messages + me.asks) tab = "friends";
   const chip = (value, text) => el("label", {}, el("input", { type: "radio", name: "chattab", value, checked: tab === value, on: { change: () => { tab = value; fill(); } } }), el("span", {}, text));
   root.replaceChildren(el("h2", { className: "title" }, "Chat"), on ? el("div", { className: "switch tabs", role: "radiogroup", "aria-label": "Show in chat" }, chip("helper", "Music helper"), chip("friends", "Friends")) : "", helper, friends);
   fill();

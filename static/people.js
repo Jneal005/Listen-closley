@@ -2,7 +2,7 @@
 import { $, el, icon, button, arrive, backButton, playArt, songRow, songButtons, toast, failed } from "./ui.js";
 import { playSongs, playButtons } from "./player.js";
 import { sheet, item, covers, trackList, count, length } from "./playlists.js";
-import { me } from "./sync.js";
+import { me, look } from "./sync.js";
 import { people, groups } from "./api.js";
 import * as store from "./store.js";
 
@@ -185,7 +185,7 @@ addEventListener("accountchange", () => {
 });
 
 // ---- finding people ----
-const tie = (p) => (p.follows && p.follows_you ? "Friends" : p.follows_you ? "Follows you" : "");
+const tie = (p) => (p.follows && p.follows_you ? "Friends" : p.friend === "asks" ? "Wants to be friends" : p.follows_you ? "Follows you" : "");
 /** Follows or unfollows; `p` is kept up to date. */
 function followButton(p, then) {
   const b = el("button", { type: "button", on: { click: async () => {
@@ -197,15 +197,40 @@ function followButton(p, then) {
     } catch (e) { toast(said(e)); }
     b.disabled = false; draw();
   } } });
-  const draw = () => { b.className = p.follows ? "outline" : "solid"; b.textContent = p.follows ? "Following" : p.follows_you ? "Follow back" : "Follow"; b.setAttribute("aria-label", p.follows ? `Stop following ${p.username}` : `${b.textContent} ${p.username}`); b.title = p.follows ? "Press to stop following" : ""; };
+  const draw = () => { b.className = "outline"; b.textContent = p.follows ? "Following" : "Follow"; b.setAttribute("aria-label", p.follows ? `Stop following ${p.username}` : `${b.textContent} ${p.username}`); b.title = p.follows ? "Press to stop following" : ""; };
   draw();
+  b.redraw = draw;
   return b;
 }
-// A person with a link to their page and a Follow button.
+/** Add friend, Accept and Ignore, Requested, or Friends, whichever fits. `p` is kept up to date. */
+function friendButtons(p, then) {
+  const box = el("span", { className: "friendbuttons" });
+  const press = (text, name, look, step, words) => el("button", { type: "button", className: look, "aria-label": `${name} ${p.username}`, on: { click: () => run(step, words) } }, text);
+  async function run(step, words) {
+    for (const b of box.children) b.disabled = true;
+    try {
+      const had = p.friend;
+      Object.assign(p, await people.friend(p.username, step));
+      toast(p.follows && p.follows_you && step !== "end" ? `You and @${p.username} are friends now.` : words);
+      if (had === "asks") look();
+      then?.();
+    } catch (e) { toast(said(e)); if (e.code === "gone") { p.friend = null; look(); then?.(); } }
+    draw();
+  }
+  const draw = () => box.replaceChildren(...(p.follows && p.follows_you ? [el("button", { type: "button", className: "outline", "aria-label": `Friends with ${p.username}`, title: "Press to remove this friend", on: { click: () => sheet(`Remove @${p.username} as a friend?`, el("p", {}, "You won't follow each other any more. They aren't told."),
+    el("div", { className: "playbuttons" }, button("Keep", () => $("sheet").close()), button("Remove friend", () => { $("sheet").close(); run("end", `You and @${p.username} aren't friends any more.`); }, "outline"))) } }, "Friends")]
+    : p.friend === "asks" ? [press("Accept", "Accept the friend request from", "solid", "accept"), press("Ignore", "Ignore the friend request from", "outline", "ignore", "Ignored. They aren't told.")]
+    : p.friend === "asked" ? [press("Requested", "Take back the friend request to", "outline", "cancel", "You took the request back.")]
+    : [press("Add friend", "Add as a friend:", "solid", "ask", `Friend request sent to @${p.username}.`)]));
+  draw();
+  box.redraw = draw;
+  return box;
+}
+// A person with a link to their page and a button to become friends. Following is on their page.
 function followRow(p, then) {
   const note = el("span", { className: "soft" }), draw = () => { note.textContent = p.session ? `Listening to ${p.session.title} by ${p.session.artist}` : [tie(p), p.private && "Private"].filter(Boolean).join(", "); note.hidden = !note.textContent; };
   draw();
-  return el("li", {}, avatar(p), el("a", { href: `#person-${p.username}` }, el("b", {}, `@${p.username}`), note), p.session && onAir(p.session), p.follows && el("a", { href: `#message-${p.username}`, className: "round", title: "Message", "aria-label": `Message ${p.username}` }, icon("chat")), !(p.session && p.follows) && followButton(p, () => { draw(); then?.(); })); // on a phone there's no room for all three
+  return el("li", {}, avatar(p), el("a", { href: `#person-${p.username}` }, el("b", {}, `@${p.username}`), note), p.session && onAir(p.session), p.follows && el("a", { href: `#message-${p.username}`, className: "round", title: "Message", "aria-label": `Message ${p.username}` }, icon("chat")), !(p.session && p.follows) && friendButtons(p, () => { draw(); then?.(); })); // on a phone there's no room for all three
 }
 // Only friends, and only if the one who started it lets them see it.
 const onAir = (s) => el("a", { href: `#together-${s.code}`, className: "solid" }, "Join");
@@ -228,15 +253,21 @@ export async function findPeople(root, q) {
 export async function showFriends(root, findSomeone) {
   const turn = (root.turn = Symbol()), out = closed("Sign in to have friends here");
   if (out) return root.replaceChildren(out);
-  if (!me.profile) return root.replaceChildren(el("div", { className: "panel" }, el("p", {}, "Pick a username first. Then you can follow people, and they can follow you."), toSettings("Pick a username")));
+  if (!me.profile) return root.replaceChildren(el("div", { className: "panel" }, el("p", {}, "Pick a username first. Then you can add friends, and they can add you."), toSettings("Pick a username")));
   root.replaceChildren(el("p", { className: "soft" }, "Loading…"));
   let all;
   clearInterval(root.again); // who's listening changes while the tab is open
-  root.again = setInterval(async () => {
+  root.again = setInterval(() => {
     if (!root.isConnected || root.turn !== turn) return clearInterval(root.again);
+    refresh();
+  }, 30000);
+  const refresh = async () => {
     if (document.hidden || root.closest("[hidden]") || document.body.dataset.view !== "chat") return;
     try { const old = new Map(all.map((p) => [p.username, p.picture])), got = (await people.friends(false)).people.map((p) => ({ ...p, picture: old.get(p.username) ?? null })), was = JSON.stringify(all); if (root.turn === turn && JSON.stringify(got) !== was) { all = got; draw(); } } catch { /* tried again soon */ }
-  }, 30000);
+  };
+  let had = me.asks;
+  const changed = () => { if (!root.isConnected || root.turn !== turn) return removeEventListener("accountchange", changed); if (all && had !== me.asks) refresh(); had = me.asks; };
+  addEventListener("accountchange", changed);
   try { ({ people: all } = await people.friends()); } catch (e) { if (root.turn === turn) root.replaceChildren(failed(e, () => showFriends(root, findSomeone))); return; }
   if (root.turn !== turn) return;
   arrive();
@@ -244,9 +275,11 @@ export async function showFriends(root, findSomeone) {
   function draw() {
     const held = root.contains(document.activeElement) && document.activeElement.closest("li")?.querySelector("b")?.textContent;
     root.replaceChildren(...[button("Find people", findSomeone, "outline"),
-      part("Friends", all.filter((p) => p.follows && p.follows_you), "When you and someone else follow each other, they show up here."),
-      part("Following", all.filter((p) => p.follows && !p.follows_you), "You don't follow anyone else yet."),
-      part("Follow you", all.filter((p) => !p.follows && p.follows_you))].filter(Boolean));
+      part("Friend requests", all.filter((p) => p.friend === "asks")),
+      part("Friends", all.filter((p) => p.follows && p.follows_you), "Find someone and press Add friend. Once they accept, they show up here."),
+      part("Following", all.filter((p) => p.follows && !p.follows_you && p.friend !== "asks")),
+      part("Waiting for an answer", all.filter((p) => !p.follows && p.friend === "asked")),
+      part("Follow you", all.filter((p) => !p.follows && p.follows_you && !p.friend))].filter(Boolean));
     if (held) [...root.querySelectorAll("li")].find((li) => li.querySelector("b").textContent === held)?.querySelector("button").focus({ preventScroll: true });
   }
   draw();
@@ -310,11 +343,12 @@ export async function showPerson(root, id, { back, openSong, openPerson, openCha
   const draw = (next) => rows.replaceChildren(el("ol", { className: "rows wide" }, songs.map((s) => songRow(s, openSong))),
     next != null ? el("button", { type: "button", className: "outline", on: { click: async (e) => { e.target.disabled = true; try { const more = await people.person(name, next); songs.push(...more.songs); draw(more.next); } catch (err) { e.target.disabled = false; toast(said(err)); } } } }, "Show more") : "");
   const bond = el("p", { className: "soft" }), match = el("a", { href: `#match-${p.username}`, className: "outline" }, "Music match"), write = el("button", { type: "button", className: "solid", on: { click: () => openChat(p.username) } }, icon("chat"), "Message");
-  const tied = () => { bond.textContent = tie(p); write.hidden = p.you || !p.follows; match.hidden = !p.songs || tie(p) !== "Friends"; };
+  const tied = () => { bond.textContent = tie(p); write.hidden = p.you || !p.follows; match.hidden = !p.songs || tie(p) !== "Friends"; follow.hidden = p.you || p.follows_you || p.friend === "asks"; }; // for someone who follows you, Add friend does the same
+  const redo = () => { tied(); pals.redraw(); follow.redraw(); }, pals = friendButtons(p, redo), follow = followButton(p, redo);
   tied();
   const page = [backButton(back), el("div", { className: "artisthead personhead" }, avatar(p, "huge"), el("div", {}, el("h2", { tabIndex: -1 }, `@${p.username}`),
     el("p", { className: "soft" }, p.songs ? `${count(p.total)} and ${p.playlists.length} ${p.playlists.length === 1 ? "playlist" : "playlists"}` : "Private profile"), bond)),
-    el("div", { className: "playbuttons personbuttons" }, !p.you && write, followButton(p, tied), match, button("Copy link to this profile", () => copy(`${location.origin}/#person-${p.username}`), "outline"),
+    el("div", { className: "playbuttons personbuttons" }, !p.you && write, !p.you && pals, follow, match, button("Copy link to this profile", () => copy(`${location.origin}/#person-${p.username}`), "outline"),
       p.you ? el("a", { href: "#settings", className: "outline" }, "Change my profile") : button("Block or report", () => keepAway(p, back), "quiet")),
     p.you && el("p", { className: "soft" }, p.private ? "Your profile is private, so others see only your username and picture." : "This is what others see.")];
   if (!p.songs) page.push(el("p", { className: "panel" }, `@${p.username} keeps their library and playlists private.`));
@@ -432,7 +466,7 @@ export function peoplePicker(verb, send, done, friendsOnly = false) {
       if (mine !== turn) return;
       if (known.size) return show([...known.values()].slice(0, 30));
     }
-    try { const { people: found } = await people.find(q); if (mine === turn) show(friendsOnly ? found.filter((p) => p.follows && p.follows_you) : found, friendsOnly ? "No friend found. You're friends once you follow each other." : q ? "Nobody has a username that starts with that." : "Type the username of the person."); } catch (e) { if (mine === turn) show([], said(e)); }
+    try { const { people: found } = await people.find(q); if (mine === turn) show(friendsOnly ? found.filter((p) => p.follows && p.follows_you) : found, friendsOnly ? "No friend found. Add them as a friend first." : q ? "Nobody has a username that starts with that." : "Type the username of the person."); } catch (e) { if (mine === turn) show([], said(e)); }
   };
   const input = el("input", { type: "search", id: "share-to", placeholder: "Username", "aria-label": "Username of the person", maxLength: 21, autocomplete: "off", autocapitalize: "none", spellcheck: false, on: { input: () => { clearTimeout(timer); timer = setTimeout(look, 250); }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); look(); } } } });
   look();

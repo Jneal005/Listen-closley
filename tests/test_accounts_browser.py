@@ -68,7 +68,7 @@ def world(tmp_path, monkeypatch, inbox):
     server.should_exit = True
     thread.join(5)
     with psycopg.connect(URL, autocommit=True) as db:
-        db.execute("drop table if exists pushes, server_keys, items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, chats, messages, groups, group_people, group_songs, rooms, room_people, room_invites, room_reactions")
+        db.execute("drop table if exists friend_asks, pushes, server_keys, items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, chats, messages, groups, group_people, group_songs, rooms, room_people, room_invites, room_reactions")
 
 
 def enter(page):
@@ -361,16 +361,17 @@ def test_friends(world):
     ann.evaluate("location.hash = '#chat'")
     ann.locator(".tabs label", has_text="Friends").click()
     friends = ann.locator(".friends")
-    expect(friends).to_contain_text("When you and someone else follow each other")
+    expect(friends).to_contain_text("Find someone and press Add friend")
     friends.get_by_role("button", name="Find people").click()
     ann.locator("#search-words").fill("bo"); ann.get_by_role("button", name="Search", exact=True).click()
+    expect(ann.get_by_role("button", name="Add as a friend: bob")).to_be_visible(); ann.get_by_role("link", name="@bob").click()
     ann.get_by_role("button", name="Follow bob").click()
     expect(ann.get_by_role("button", name="Stop following bob")).to_have_text("Following")
     ann.evaluate("location.hash = '#chat'")
     expect(friends).to_contain_text("Following (1)")
     bob.evaluate("location.hash = '#person-ann'")
     expect(bob.locator("#view-person")).to_contain_text("Follows you")
-    bob.get_by_role("button", name="Follow back ann").click()
+    bob.get_by_role("button", name="Add as a friend: ann").click()
     expect(bob.locator(".personhead")).to_contain_text("Friends")
     shot(bob, "follow-person")
     ann.evaluate("location.hash = '#listen'"); ann.evaluate("location.hash = '#chat'")
@@ -379,8 +380,9 @@ def test_friends(world):
     friends.get_by_role("link", name="@bob").click()
     expect(ann.locator("#view-person")).to_contain_text("keeps their library and playlists private")
     ann.go_back()
-    ann.get_by_role("button", name="Stop following bob").click()
-    expect(friends).to_contain_text("Follow you (1)")
+    bob.reload(); bob.get_by_role("button", name="Friends with ann").click(); bob.get_by_role("button", name="Remove friend").click()
+    expect(bob.locator("#toast")).to_contain_text("aren't friends any more")
+    ann.evaluate("location.hash = '#listen'"); ann.evaluate("location.hash = '#chat'"); expect(friends).not_to_contain_text("Friends (1)")
     ann.locator("#view-chat .tabs label", has_text="Music helper").click()
     expect(ann.locator("#chat-words")).to_be_visible()
     expect(friends).to_be_hidden()

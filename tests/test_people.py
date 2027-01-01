@@ -72,7 +72,7 @@ def test_pictures(new):
     for bad in (pic(b"<svg onload=1>"), "not base64!", pic(JPEG[:-2] + b"x" * 40000 + b"\xff\xd9"), pic(b"\x89PNG")):
         assert post(ann, "/picture", picture=bad).status_code in (413, 422)
     found = get(new("bob"), "/people?q=an").json()["people"]
-    assert found == [{"username": "ann", "private": True, "picture": "data:image/jpeg;base64," + pic(JPEG), "follows": False, "follows_you": False}]
+    assert found == [{"username": "ann", "private": True, "picture": "data:image/jpeg;base64," + pic(JPEG), "follows": False, "follows_you": False, "friend": None}]
     assert post(ann, "/picture", picture=None).json()["profile"]["picture"] is None
 
 
@@ -94,7 +94,7 @@ def test_what_others_see(new):
     # Private: the name can be found, and nothing else.
     post(ann, "/profile", username="Ann", private=True)
     assert get(bob, "/people").json()["people"] == [] and get(bob, "/people?q=ann").json()["people"][0]["private"] is True
-    assert get(bob, "/people/ann").json() == {"username": "Ann", "private": True, "picture": None, "you": False, "follows": False, "follows_you": False}
+    assert get(bob, "/people/ann").json() == {"username": "Ann", "private": True, "picture": None, "you": False, "follows": False, "follows_you": False, "friend": None}
     assert get(bob, "/people/ann/playlists/p1").status_code == 404
     assert get(ann, "/people/ann").json()["total"] == 2  # but they see their own
     assert get(new(), "/people/ann").status_code == 401 and bob.get("/api/account/people/ann").status_code == 403
@@ -185,13 +185,13 @@ def test_following(new):
     assert follow(ann, "bob").json()["error"]["code"] == "no_username"
     post(ann, "/profile", username="ann", private=False)
     assert follow(ann, "ann").status_code == 422 and follow(ann, "nobody_x").status_code == 404 and follow(new(), "bob").status_code == 401
-    assert follow(ann, "BOB").json() == {"follows": True, "follows_you": False} == follow(ann, "bob").json()
+    assert follow(ann, "BOB").json() == {"follows": True, "follows_you": False, "friend": None} == follow(ann, "bob").json()
     follow(eve, "ann")
     assert get(ann, "/friends?faces=false").json() == get(ann, "/friends").json()
     assert ties(ann) == [("bob", True, False), ("eve", False, True)] and ties(bob) == [("ann", False, True)]
     page = get(ann, "/people/bob").json()
     assert page["follows"] is True and "songs" not in page and get(ann, "/people/bob/playlists/p1").status_code == 404  # private stays private
-    assert follow(bob, "ann").json() == {"follows": True, "follows_you": True} and ties(bob) == [("ann", True, True)]
+    assert follow(bob, "ann").json() == {"follows": True, "follows_you": True, "friend": None} and ties(bob) == [("ann", True, True)]
     assert follow(bob, "ann", False).json()["follows"] is False and ties(ann)[0] == ("bob", True, False)
     # Blocking ends it both ways, for good.
     follow(bob, "ann"); post(bob, "/people/ann/block", blocked=True)

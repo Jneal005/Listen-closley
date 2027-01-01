@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import Request
 from pydantic import BaseModel, Field
 
-from .people import CLEAR, FRIENDS, clean_song, find, shown
+from .people import CLEAR, FRIENDS, asks, clean_song, find, shown
 from .push import TEXT
 
 TABLES = """
@@ -145,7 +145,7 @@ def add(api, signed_in, read, fail, waiting, push, contact):
                 if devices:
                     mine = (await (await db.execute("select username from profiles where user_id = %s", (me[0],))).fetchone())[0]
                     words = f"Sent a song: {value['title']} by {value['artist']}" if given.kind == "song" else "Wants to listen together" if given.kind == "session" else value
-                    tell.extend((devices, {"title": f"@{mine}", "body": words if len(words) <= TEXT else words[:TEXT - 1] + "…", "url": f"/#message-{mine}", "tag": f"chat-{mine}", "count": await unread(db, who[0])}))
+                    tell.extend((devices, {"title": f"@{mine}", "body": words if len(words) <= TEXT else words[:TEXT - 1] + "…", "url": f"/#message-{mine}", "tag": f"chat-{mine}", "count": await unread(db, who[0]) + await asks(db, who[0])}))
             return {"id": i, "at": at, "state": "open" if how == "request" else how}
         reply = await signed_in(request, work, lock=True)
         if tell and isinstance(reply, dict):  # it's saved by now, and nobody waits for a lock

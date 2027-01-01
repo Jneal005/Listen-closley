@@ -759,3 +759,6 @@ main > section:not([hidden]) { animation: rise .55s cubic-bezier(.2, .8, .3, 1) 
 .zoomer input { flex: 1; min-width: 0; accent-color: var(--coral, #ff7a5c); }
 .zoomer .round { font-size: 1.35rem; font-weight: 600; }
 #sheet [role=alert]:empty { display: none; }
+.friendbuttons { display: inline-flex; gap: .4rem; flex: none; }
+#view-chat .friendbuttons button, .friendbuttons button { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+@media (max-width: 560px) { .peoplelist li:has(.friendbuttons > :nth-child(2)) { flex-wrap: wrap; } .peoplelist .friendbuttons:has(> :nth-child(2)) { flex: 1 0 100%; } .peoplelist .friendbuttons:has(> :nth-child(2)) button { flex: 1; } }

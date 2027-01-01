@@ -178,11 +178,12 @@ function pickSong(title, pick) {
 }
 
 // ---- something new: a dot on Chat, and a word about it ----
-let before = 0;
+const before = { messages: 0, asks: 0 };
 addEventListener("accountchange", () => {
-  const link = $("nav").querySelector("[href='#chat']"), n = me.messages;
-  link?.classList.toggle("news", n > 0);
-  if (n > 0) link?.setAttribute("aria-label", "Chat, you have new messages"); else link?.removeAttribute("aria-label");
-  if (n > before && !["message", "chat"].includes(document.body.dataset.view)) toast("You have a new message.", el("a", { href: "#chat" }, "See"));
-  before = n;
+  const link = $("nav").querySelector("[href='#chat']"), { messages, asks } = me;
+  link?.classList.toggle("news", messages + asks > 0);
+  if (messages + asks) link?.setAttribute("aria-label", `Chat, you have ${[messages && "new messages", asks && "friend requests"].filter(Boolean).join(" and ")}`); else link?.removeAttribute("aria-label");
+  const see = (words) => { if (!["message", "chat"].includes(document.body.dataset.view)) toast(words, el("a", { href: "#chat" }, "See")); };
+  if (messages > before.messages) see("You have a new message."); else if (asks > before.asks) see("You have a friend request.");
+  Object.assign(before, { messages, asks });
 });

@@ -62,8 +62,8 @@ function parts() {
   if (!can && apple && !installed()) return [...words("An iPhone or iPad only allows this for apps on the home screen. Add Listen there, open it from there, and turn notifications on in Settings."), button("Add to home screen", add, "outline")];
   if (!can) return words(apple ? "This needs iOS 16.4 or newer. You can update in the iPhone's Settings app, under General, Software Update." : "This browser can't show notifications. Chrome, Edge, Firefox and Safari can.");
   if (Notification.permission === "denied") return words(blocked());
-  if (isOn()) return [...words("On for this device. You get one when a friend or someone you're chatting with writes to you."), el("div", { className: "playbuttons" }, button("Send a test", test, "outline"), button("Turn off", turnOff, "quiet"))];
-  return [...words("Get a notification when a friend or someone you're chatting with writes to you, also while Listen is closed."), button("Turn on notifications", turnOn)];
+  if (isOn()) return [...words("On for this device. You get one for a new message and for a friend request."), el("div", { className: "playbuttons" }, button("Send a test", test, "outline"), button("Turn off", turnOff, "quiet"))];
+  return [...words("Get a notification for new messages and friend requests, also while Listen is closed."), button("Turn on notifications", turnOn)];
 }
 const redraw = () => { for (const box of document.querySelectorAll(".notify")) box.redraw(); };
 const early = () => { if (can && !isOn() && Notification.permission !== "denied") prepare().catch(() => {}); };
@@ -74,7 +74,7 @@ export function notifyPanel() {
     box.hidden = !me.id || !me.profile;
     if (box.hidden) return box.replaceChildren();
     early();
-    box.replaceChildren(el("h3", {}, "Notifications"), ...parts(), problem ? el("p", { className: "problem", role: "alert" }, problem) : "", el("p", { className: "soft small" }, "They show who wrote and the start of the message. Requests from people you don't follow stay quiet."));
+    box.replaceChildren(el("h3", {}, "Notifications"), ...parts(), problem ? el("p", { className: "problem", role: "alert" }, problem) : "", el("p", { className: "soft small" }, "They show who wrote and the start of the message. Messages from people you haven't accepted stay quiet."));
     for (const b of box.querySelectorAll("button")) b.disabled = working;
   };
   box.redraw();
@@ -89,7 +89,7 @@ export function notifyOffer() {
     early();
     const go = button(can ? "Turn on notifications" : "Get notifications", can ? turnOn : () => { location.hash = "#settings"; setTimeout(() => document.getElementById("notifications")?.scrollIntoView({ block: "center" }), 400); }, "outline");
     go.disabled = working;
-    box.replaceChildren(el("p", {}, problem || "Know when a friend writes, also while Listen is closed."), go,
+    box.replaceChildren(el("p", {}, problem || "Know about messages and friend requests while Listen is closed."), go,
       el("button", { type: "button", className: "round", "aria-label": "Hide this", on: { click: () => { store.set("hideNotify", true); box.redraw(); } } }, icon("close")));
   };
   box.redraw();
@@ -110,11 +110,11 @@ addEventListener("accountchange", () => {
   if (me.known && me.state === "out" && store.settings.notify) disconnect().catch(() => {});
   if (!isOn()) return;
   if (told !== me.id) { told = me.id; connect().catch(() => { told = null; }); }
-  if (me.messages) navigator.setAppBadge?.(me.messages).catch(() => {}); else { navigator.clearAppBadge?.().catch(() => {}); if (me.known && !document.hidden) seen(); }
+  if (me.messages + me.asks) navigator.setAppBadge?.(me.messages + me.asks).catch(() => {}); else { navigator.clearAppBadge?.().catch(() => {}); if (me.known && !document.hidden) seen(); }
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) redraw(); }); // it may have been allowed in the phone's settings
 if (can) navigator.serviceWorker.addEventListener("message", ({ data }) => {
   const url = String(data?.open ?? "");
-  if (/^\/#(message-\w+|chat|settings)$/.test(url)) location.hash = url.slice(1);
-  if (data?.news) { look(); dispatchEvent(new Event("pushed")); }
+  if (/^\/#((message|person)-\w+|chat|settings)$/.test(url)) location.hash = url.slice(1);
+  if (data?.news) { if (data.say) toast(data.say); look(); dispatchEvent(new Event("pushed")); }
 });

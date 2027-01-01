@@ -20,7 +20,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from . import groups, mail, messages, people, push, together
+from . import friends, groups, mail, messages, people, push, together
 from .config import Settings
 
 log = logging.getLogger("uvicorn.error")
@@ -296,8 +296,8 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
             return fail(503, "accounts_down", "Your account can't be reached right now. Your music is still in this browser.")
 
     async def waiting(db, me: int) -> dict:
-        """What waits for someone: things shared, sessions they're asked to, lists they were put in, chats with something new."""
-        return {"unseen": await people.unseen(db, me), "invites": await together.invitations(db, me), "groups": await groups.untold(db, me), "messages": await messages.unread(db, me)}
+        """What waits for someone: things shared, sessions they're asked to, lists they were put in, chats with something new, friend requests."""
+        return {"unseen": await people.unseen(db, me), "invites": await together.invitations(db, me), "groups": await groups.untold(db, me), "messages": await messages.unread(db, me), "asks": await people.asks(db, me)}
 
     async def owns(db, me) -> bool:
         """The owner is marked by hand in the database, so nobody can become it through the app."""
@@ -438,4 +438,5 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
     pushing = push.Push(http, store)
     push.add(api, signed_in, read, fail, pushing, lambda request: hashed(request.cookies[name(request)]), contact)
     messages.add(api, signed_in, read, fail, waiting, pushing, contact)
+    friends.add(api, signed_in, read, fail, pushing, contact)
     return api
