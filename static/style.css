@@ -278,6 +278,7 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
 .shut { width: 44px; height: 44px; color: var(--ink); }
 .has-stage:not(.player-open) #stage { margin: 0 .6rem; padding: 5px; border: 2px solid var(--accent); border-radius: 14px; background: var(--ground); }
 .controls .big { background: var(--accent); color: var(--on); border-radius: 34%; }
+#stage video { display: block; width: 100%; height: max(204px, min(56.25vw, 38dvh)); background: #000; object-fit: contain; }
 #stage iframe { display: block; width: 100%; height: max(204px, min(56.25vw, 38dvh)); border: 0; }
 #stage .applemusic { height: 175px; }
 .asklink { display: grid; gap: .6rem; padding: 1rem; font-weight: 600; }
@@ -292,7 +293,7 @@ input[type=text] { min-height: 48px; padding: .5rem .9rem; border: 1.5px solid v
   body:not(.player-open):not(.has-stage) :is(.controls .round, .shut) { width: 38px; }
   .has-stage:not(.player-open) #player:not(:has(.applemusic)) { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .has-stage:not(.player-open) #player:not(:has(.applemusic)) #stage { grid-area: 1 / 1 / 3 / 2; margin: .35rem 0 .35rem .5rem; padding: 0; overflow: hidden; }
-  .has-stage:not(.player-open) #player:not(:has(.applemusic)) #stage iframe { width: 200px; height: 200px; }
+  .has-stage:not(.player-open) #player:not(:has(.applemusic)) #stage :is(iframe, video) { width: 200px; height: 200px; }
   .has-stage:not(.player-open) #player:not(:has(.applemusic)) #playerhead { grid-area: 1 / 2; padding: .2rem .3rem 0 .9rem; }
   .has-stage:not(.player-open) #player:not(:has(.applemusic)) #playerhead h2 { display: block; font-size: .8rem; color: var(--soft); }
   .has-stage:not(.player-open) #player:not(:has(.applemusic)) #now { grid-area: 2 / 2; align-self: stretch; flex-direction: column; align-items: stretch; justify-content: space-between; padding: 0 .3rem .5rem .9rem; }
@@ -684,7 +685,7 @@ main > section:not([hidden]) { animation: rise .55s cubic-bezier(.2, .8, .3, 1) 
   .controls { justify-content: center; gap: .75rem; }
   .controls .round { width: 52px; height: 52px; }
   .controls .expand { display: none; }
-  #stage iframe { height: auto; aspect-ratio: 16 / 9; min-height: 204px; }
+  #stage :is(iframe, video) { height: auto; aspect-ratio: 16 / 9; min-height: 204px; }
   #stage .applemusic { height: 175px; aspect-ratio: auto; }
   .has-stage #sheet { margin: auto; max-height: 80dvh; }
   .has-player #sheet { margin-left: calc((100vw - var(--side) - 26rem) / 2); }

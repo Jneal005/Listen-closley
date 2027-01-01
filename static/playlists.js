@@ -1,6 +1,7 @@
 // Playlists: the wall of them, one playlist's page, and the menu on every song.
 import { $, el, art, playArt, icon, button, backButton, songRow, queueButton, songButtons, tapPlays, toast, undoable, failed } from "./ui.js";
 import * as store from "./store.js";
+import { fileMenu } from "./files.js";
 import { rate } from "./ratings.js";
 import { canStrip, playInstrumental } from "./instrumental.js";
 import { suggestBox } from "./suggest.js";
@@ -120,6 +121,7 @@ export function sheet(title, ...parts) {
 export const item = (name, text, click) => el("button", { type: "button", className: "item", on: { click } }, icon(name), text);
 
 export function songMenu(songs, { openSong, remove } = {}) {
+  if (songs[0].file) return fileMenu(songs[0]);
   const [song] = songs, done = (fn) => () => { $("sheet").close(); fn(); };
   sheet(song.title, el("p", { className: "soft" }, song.artist),
     item("play", "Play", done(() => playSongs(songs))),

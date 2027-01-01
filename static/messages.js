@@ -143,7 +143,7 @@ export function showMessages(root, name, { back, openSong }) {
   async function listen(e) {
     const b = e.currentTarget, start = async () => { b.disabled = true; try { return await send({ kind: "session", code: await offer() }); } catch (err) { toast(said(err)); return false; } finally { b.disabled = false; } };
     if (chat.state === "waiting" || chat.state === "new" && !chat.follows_you) toast(`@${chat.username} gets this as a request first.`);
-    if (inSession() || current()) return start();
+    if (inSession() || (current() && !current().file)) return start();
     pickSong("Pick a song to start with", (song) => { playSongs([song]); return start(); });
   }
   function build() {
@@ -160,7 +160,7 @@ export function showMessages(root, name, { back, openSong }) {
 function pickSong(title, pick) {
   const results = el("div", { "aria-live": "polite" }), input = el("input", { type: "search", id: "send-words", placeholder: "Song or artist", "aria-label": "Search for a song", maxLength: 200, autocomplete: "off" });
   const rows = (songs) => el("div", { className: "lists" }, songs.map((song) => el("button", { type: "button", className: "item songitem", on: { click: async (e) => { const b = e.currentTarget; b.disabled = true; if ((await pick(song)) !== false) $("sheet").close(); else b.disabled = false; } } }, art(song), el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, song.artist)))));
-  const song = current(), mine = store.all().slice(0, 15).map((x) => x.song);
+  const song = current()?.file ? null : current(), mine = store.all().slice(0, 15).map((x) => x.song);
   const first = () => results.replaceChildren(...[song && el("h3", {}, "Playing now"), song && rows([song]), mine.length > 0 && el("h3", {}, "From your library"), mine.length > 0 && rows(mine)].filter(Boolean));
   let turn = 0;
   const find = async () => {

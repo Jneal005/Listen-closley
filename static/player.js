@@ -7,6 +7,7 @@ import * as store from "./store.js";
 import { thumbs } from "./ratings.js";
 import { videoIn } from "./links.js";
 import { instrumentalButton } from "./instrumental.js";
+import { blobOf } from "./files.js";
 import { instrumentals, lyricVideos, songDetails, youtubeVideos } from "./api.js";
 
 const WAYS = { preview: "Previews", youtube: "YouTube", apple: "Apple Music" };
@@ -16,6 +17,8 @@ const NOTES = {
   apple: "Full songs if you sign in to Apple Music in the player and have a subscription, otherwise 30 seconds. Press Next for the next song, because autoplay can't reach this player.",
 };
 const audio = new Audio();
+const clip = el("video", { controls: true, playsInline: true, "aria-label": "Your video" }); // a person's own video files
+let fileUrl = null;
 let queue = [], at = -1, turn = null, playing = false, repeat = false, misses = 0;
 let finder = false; // can the server look up YouTube videos?
 let face = null; // the cover and name in the player, kept while the song stays the same
@@ -26,7 +29,7 @@ let party = null; // the session this device is in, from together.js. It's told 
 // Apple's player can't be steered from here, so a session doesn't use it.
 const way = () => (store.settings.playWith in WAYS && !(party && store.settings.playWith === "apple") ? store.settings.playWith : finder ? "youtube" : "preview");
 export const current = () => (at >= 0 ? queue[at] : null);
-export const isCurrent = (song) => current()?.title === song.title && current()?.artist === song.artist;
+export const isCurrent = (song) => current()?.title === song.title && current()?.artist === song.artist && current()?.file === song.file;
 export function setFinder(on) { finder = on; }
 export const isPlaying = () => playing;
 export const canFind = () => finder;
@@ -52,19 +55,22 @@ export async function lyricVideo() {
 const copy = (songs) => songs.map((s) => ({ ...s }));
 const mix = (list) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
 
+const alone = (songs) => party && songs.some((s) => s.file) && (toast("Your own files play only on this device. Leave the session first to play them."), true);
 export function playSongs(songs, start = 0, { shuffle = false } = {}) {
-  if (!songs.length) return;
+  if (!songs.length || alone(songs)) return;
   queue = shuffle ? mix(copy(songs)) : copy(songs);
   misses = 0;
   play(start);
 }
 /** Plays a song right away; what was coming up follows it. */
 export function playNow(song) {
+  if (alone([song])) return;
   if (at < 0) return playSongs([song]);
   queue.splice(at + 1, 0, { ...song });
   play(at + 1);
 }
 export function queueSong(song, soon) {
+  if (alone([song])) return;
   if (at < 0) return playSongs([song]);
   queue.splice(soon ? at + 1 : queue.length, 0, { ...song });
   toast(soon ? `Playing "${song.title}" next.` : `Added "${song.title}" to the queue.`);
@@ -91,10 +97,12 @@ async function play(i, media) { // media: what the session plays, or undefined w
   if (party && media === undefined) party.say({ media: null, position: 0, playing: true });
   const mine = (turn = Symbol()), song = current();
   dispatchEvent(new Event("playerstart"));
-  audio.pause();
+  audio.pause(); clip.pause();
+  if (clip.isConnected && !(song.file && song.video)) clearStage();
   prime();
   playing = false;
   drawAll();
+  if (song.file) return playFile(song, mine);
   if (media !== undefined) {
     if (media?.length === 11) return playYouTube(song, mine, media);
     video?.pauseVideo?.();
@@ -141,19 +149,20 @@ function ended() {
   drawNow();
 }
 function previous() {
-  if (way() === "preview" && audio.currentTime > 4) return seek(0);
+  if ((way() === "preview" || current()?.file) && position().time > 4) return seek(0);
   play(Math.max(0, at - 1));
 }
 /** Quiet on this device only. In a session the others go on. */
 export function pause() { party?.hold(); stop(); }
 function stop() {
-  audio.pause();
+  audio.pause(); clip.pause();
   video?.pauseVideo?.();
   if ($("stage").querySelector(".applemusic")) { clearStage(); playing = false; drawNow(); } // Apple's player can't be paused from here
 }
 export function toggle() {
   if (party) return party.toggle();
   if (playing) return stop();
+  if (clip.isConnected && clip.src && !clip.ended) return clip.play().catch(() => {});
   if (position().how === "preview" && audio.src && audio.src === current()?.preview_url && !audio.ended) return audio.play().catch(() => {});
   if ([-1, 2, 5].includes(video?.getPlayerState?.())) return video.playVideo(); // paused, or never allowed to start
   play(at);
@@ -168,13 +177,14 @@ function close() {
 
 /** Where the song is: { how, time, length } in seconds. Apple Music's player doesn't say. */
 export function position() {
+  if (clip.isConnected) return { how: "file", time: clip.currentTime, length: clip.duration || 0 };
   if ($("stage").querySelector(".applemusic")) return { how: "apple", time: null, length: 0 };
   if ($("stage").querySelector("iframe")) return { how: "youtube", time: video?.getCurrentTime?.() ?? 0, length: video?.getDuration?.() ?? 0 };
   return { how: "preview", time: audio.currentTime, length: audio.duration || 0 };
 }
 /** The YouTube video that's on, or null. */
 export const videoId = () => video?.getVideoData?.()?.video_id || $("stage").querySelector("iframe")?.src.match(/\/embed\/([\w-]+)/)?.[1] || null;
-const move = (seconds) => { if (video?.seekTo) video.seekTo(seconds, true); else audio.currentTime = seconds; };
+const move = (seconds) => { if (clip.isConnected) clip.currentTime = seconds; else if (video?.seekTo) video.seekTo(seconds, true); else audio.currentTime = seconds; };
 export function seek(seconds) { move(seconds); party?.say({ position: seconds }); }
 
 /** For together.js: how a session steers this player. */
@@ -182,6 +192,8 @@ export const steer = {
   attach(p) { party = p; drawAll(); },
   play, stop, move, next, prime,
   list: () => ({ songs: queue, spot: at }),
+  /** Others can't hear this person's own files, so a session goes on without them. */
+  dropFiles() { const on = current(); queue = queue.filter((s) => s === on || !s.file); at = queue.indexOf(on); },
   /** Sessions have room for a few hundred songs; the ones from here on matter most. */
   trim(most) { if (queue.length > most) { const from = Math.min(at, queue.length - most); queue = queue.slice(from, from + most); at -= from; } },
   /** Takes over the session's list. The song that's on stays as it is if it's still the one. */
@@ -199,17 +211,31 @@ export const steer = {
 };
 export function restart() { seek(0); if (!playing) toggle(); }
 
+// ---- a person's own files ----
+function playFile(song, mine) {
+  const blob = blobOf(song);
+  if (!blob) return skip(song, "This file isn't on this device any more.");
+  if (fileUrl) URL.revokeObjectURL(fileUrl);
+  fileUrl = URL.createObjectURL(blob);
+  if (!song.video) { clearStage(); song.preview_url = fileUrl; return playPreview(song, mine); } // as music, so it goes on with the phone locked
+  if (!clip.isConnected) { clearStage(); $("stage").replaceChildren(clip); document.body.classList.add("has-stage"); }
+  clip.src = fileUrl;
+  clip.play().then(() => { misses = 0; }).catch((e) => { if (turn === mine && !["AbortError", "NotAllowedError"].includes(e.name)) skip(song, "This file couldn't be played."); });
+}
+clip.onplay = clip.onpause = () => { if (clip.isConnected) { playing = !clip.paused; drawNow(); } };
+clip.onended = () => { if (clip.isConnected) ended(); };
+
 // ---- previews ----
 function playPreview(song, mine) {
   if (!song.preview_url) return skip(song, "There's no preview.");
   audio.src = song.preview_url;
   // In the background a phone allows no pause between songs, so the next one is looked up now.
   const after = queue[at + 1];
-  if (after && !after.preview_url && !after.instrumental && !after.lyrics) fillIn(after);
-  audio.play().then(() => { misses = 0; store.addPlayed(song); if (turn === mine) party?.started("preview"); }).catch((e) => {
+  if (after && !after.file && !after.preview_url && !after.instrumental && !after.lyrics) fillIn(after);
+  audio.play().then(() => { misses = 0; if (!song.file) store.addPlayed(song); if (turn === mine) party?.started("preview"); }).catch((e) => {
     if (e.name === "NotAllowedError" && turn === mine) party?.blocked();
     if (turn !== mine || e.name === "AbortError" || e.name === "NotAllowedError") return; // the play button is there to press
-    skip(song, "The preview couldn't be played.");
+    skip(song, song.file ? "This file couldn't be played." : "The preview couldn't be played.");
   });
 }
 audio.onplay = audio.onpause = () => { if (silent()) return; playing = !audio.paused; drawNow(); };
@@ -319,7 +345,7 @@ function playApple(song) {
   document.body.classList.add("has-stage");
 }
 function clearStage() {
-  video = null;
+  video = null; clip.pause();
   $("stage").replaceChildren();
   document.body.classList.remove("has-stage");
 }
@@ -348,7 +374,7 @@ export function mountPlayer() {
     const act = (name, fn) => { try { navigator.mediaSession.setActionHandler(name, fn); } catch { /* not offered here */ } };
     act("nexttrack", next); act("previoustrack", previous);
     act("play", () => { if (!playing) toggle(); }); act("pause", () => { if (playing) toggle(); });
-    act("seekto", ({ seekTime }) => { if (position().how === "preview") seek(seekTime); });
+    act("seekto", ({ seekTime }) => { if (["preview", "file"].includes(position().how)) seek(seekTime); });
   }
   for (const type of ["librarychange", "viewchange"]) addEventListener(type, () => { if (current()) drawNow(); });
   drawAll();
@@ -361,18 +387,17 @@ function drawNow() {
   document.body.classList.toggle("has-player", !!song);
   if (!song) { document.body.dataset.sound = "off"; dispatchEvent(new Event("soundchange")); return; }
   const held = $("now").contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
-  const apple = way() === "apple" && !video; // its own player has the play button
+  const apple = way() === "apple" && !video && !song.file; // its own player has the play button
   if (face?.song !== song || face.art_url !== song.art_url) {
     face = el("div", { className: "what" }, playArt(song),
-      el("button", { type: "button", className: "open", "aria-label": `${song.title} by ${song.artist}, see song page`, on: { click: () => dispatchEvent(new CustomEvent("opensong", { detail: { ...song } })) } },
+      el("button", { type: "button", className: "open", "aria-label": `${song.title} by ${song.artist}, see ${song.file ? "your files" : "song page"}`, on: { click: () => dispatchEvent(new CustomEvent("opensong", { detail: { ...song } })) } },
         el("b", {}, song.title), el("span", { className: "soft" }, song.artist)));
     Object.assign(face, { song, art_url: song.art_url });
   }
   document.body.dataset.sound = playing ? "on" : "off";
   dispatchEvent(new Event("soundchange"));
   const liked = !!store.find(song)?.fav;
-  $("now").replaceChildren(face,
-    el("div", { className: "keep" },
+  $("now").replaceChildren(face, song.file ? "" : el("div", { className: "keep" },
       el("button", { type: "button", className: "outline", "aria-label": "Like this song", "aria-pressed": String(liked), on: { click: () => {
         const on = store.like(song);
         toast(on ? "Liked. It's in your library under Favorites." : "Like removed.");
@@ -382,13 +407,13 @@ function drawNow() {
       el("button", { type: "button", className: "outline", "aria-label": "Lyrics", "aria-pressed": String(document.body.dataset.view === "lyrics"), on: { click: () => dispatchEvent(new Event("openlyrics")) } }, icon("lyrics"), "Lyrics"),
       thumbs(song, { text: true }), instrumentalButton(song) || ""),
     el("div", { className: "controls" },
-      round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview") }),
+      round("previous", "Previous song", previous, { disabled: at === 0 && !(way() === "preview" || song.file) }),
       !apple && round(playing ? "pause" : "play", playing ? "Pause" : "Play", toggle, { className: "round big" }),
       round("next", "Next song", next, { disabled: at + 1 >= queue.length && !repeat }),
       round("up", "Expand player", () => resize(false), { className: "round enlarge" }),
       round("list", "Up next", () => { document.body.classList.toggle("player-open"); drawNow(); }, { className: "round expand", "aria-expanded": String(document.body.classList.contains("player-open")) })));
   if (held) $("now").querySelector(`[aria-label="${/^(Play|Pause)$/.test(held) ? (playing ? "Pause" : "Play") : CSS.escape(held)}"]`)?.focus();
-  if ("mediaSession" in navigator && position().how === "preview") { // also when a preview stands in for a missing video
+  if ("mediaSession" in navigator && ["preview", "file"].includes(position().how)) { // also when a preview stands in for a missing video
     navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.artist, album: song.album ?? "", artwork: song.art_url ? [{ src: song.art_url }] : [] });
     navigator.mediaSession.playbackState = playing ? "playing" : "paused";
   }
@@ -399,7 +424,7 @@ let pressed = null; // the song picked in the list. Safari doesn't focus a press
 function drawRest() {
   party?.look();
   if (!current()) return $("rest").replaceChildren();
-  const coming = queue.slice(at + 1), how = way();
+  const coming = queue.slice(at + 1), { file, video: moving } = current(), how = file ? "file" : way();
   const pick = (value) => el("label", {}, el("input", { type: "radio", name: "playwith", value, checked: how === value, on: { change: () => { store.set("playWith", value); clearStage(); play(at); } } }), el("span", {}, WAYS[value]));
   // The list stays put when a song in it is pressed. When another song starts by itself, it comes into view.
   const scroller = getComputedStyle($("rest")).overflowY === "auto" ? $("rest") : $("player");
@@ -407,14 +432,14 @@ function drawRest() {
   $("rest").replaceChildren(...[
     document.body.dataset.accounts && el("button", { type: "button", className: `outline togetherbutton${party ? " in" : ""}`, on: { click: () => dispatchEvent(new Event("opentogether")) } }, icon("people"), party ? party.words() : "Listen together"),
     party && party.reactions(),
-    how === "preview" && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; }, change: () => party?.say({ position: audio.currentTime }) } }),
+    (how === "preview" || (file && !moving)) && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": file ? "Position in the song" : "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; }, change: () => party?.say({ position: audio.currentTime }) } }),
    el("button", { type: "button", className: "auto", role: "switch", "aria-checked": String((store.settings.autoplay || !!party) && how !== "apple"), disabled: how === "apple" || !!party, on: { click: (e) => {
       store.set("autoplay", !store.settings.autoplay);
       e.currentTarget.setAttribute("aria-checked", String(store.settings.autoplay));
       toast(store.settings.autoplay ? "Autoplay is on. The next song starts by itself." : "Autoplay is off. Music stops when this song ends.");
     } } }, el("span", {}, "Autoplay"), el("i")),
-    el("div", { className: "switch", role: "radiogroup", "aria-label": "Play with" }, Object.keys(WAYS).filter((w) => !party || w !== "apple").map(pick)),
-    el("p", { className: "soft small" }, NOTES[how]),
+    !file && el("div", { className: "switch", role: "radiogroup", "aria-label": "Play with" }, Object.keys(WAYS).filter((w) => !party || w !== "apple").map(pick)),
+    el("p", { className: "soft small" }, file ? "From this device. Only you can play it." : NOTES[how]),
     el("div", { className: "nexthead" }, el("h2", {}, "Up next"),
       round("shuffle", "Shuffle what's next", () => { queue = [...queue.slice(0, at + 1), ...mix(queue.slice(at + 1))]; drawAll(); }, { disabled: coming.length < 2 }),
       round("repeat", "Repeat the list", () => { repeat = !repeat; drawAll(); }, { "aria-pressed": String(repeat) })),

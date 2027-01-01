@@ -3,6 +3,7 @@ import { suggestionPanel } from "./suggestions.js";
 import { updatePanel } from "./update.js";
 import { addPanel } from "./install.js";
 import { el, arrive, button, icon, songRow, moreButton, songButtons, tapPlays, albumGrid, undoable, toast, failed } from "./ui.js";
+import { showFiles, filePicker, takeIn } from "./files.js";
 import { playlistWall } from "./playlists.js";
 import { playButtons } from "./player.js";
 import { isLink, linkForm, showLink } from "./links.js";
@@ -15,7 +16,9 @@ import { topSongs } from "./api.js";
 
 // ---- library ----
 const look = { words: "", show: "all", sort: "new", tab: "songs" };
-const TABS = { songs: "Songs", playlists: "Playlists", artists: "Artists", albums: "Albums", history: "History" };
+const TABS = { songs: "Songs", playlists: "Playlists", artists: "Artists", albums: "Albums", files: "Files", history: "History" };
+/** Opens the Library at the person's own files. */
+export const aimAtFiles = () => { look.tab = "files"; };
 
 export function showLibrary(root, links) {
   const body = el("div", { className: "librarybody" });
@@ -23,6 +26,7 @@ export function showLibrary(root, links) {
   const fill = () => {
     adder.hidden = look.tab !== "songs";
     if (look.tab === "playlists") return playlistWall(body, links);
+    if (look.tab === "files") return showFiles(body);
     if (look.tab === "history") return showHistory(body, links.openSong);
     if (look.tab === "songs") return showSongs(body, links.openSong);
     // Artists and albums of the songs in the library and in playlists.
@@ -37,7 +41,7 @@ export function showLibrary(root, links) {
     if (!artists) return body.replaceChildren(albumGrid(list.map((s) => ({ ...s, id: s.album_id, title: s.album.replace(/ - (Single|EP)$/, "") })), links.openAlbum, true));
     body.replaceChildren(el("ul", { className: "rows wide" }, list.map((s) => songRow({ ...s, title: s.artist, artist: `${s.n.size} ${s.n.size === 1 ? "song" : "songs"}` }, () => links.openArtist(s.artist_id ? { id: s.artist_id } : { name: s.artist }), { extra: false }))));
   };
-  root.replaceChildren(el("div", { className: "parthead" }, el("h2", { className: "title" }, "Library"), button("Import from Spotify or Apple Music", links.openImport, "outline")),
+  root.replaceChildren(el("div", { className: "parthead" }, el("h2", { className: "title" }, "Library"), el("div", { className: "playbuttons" }, filePicker("Add video or music files", (files) => { look.tab = "files"; showLibrary(root, links); takeIn(files); }), button("Import from Spotify or Apple Music", links.openImport, "outline"))),
     el("div", { className: "switch tabs", role: "radiogroup", "aria-label": "Show in library" }, Object.entries(TABS).map(([value, text]) =>
       el("label", {}, el("input", { type: "radio", name: "tab", value, checked: look.tab === value, on: { change: () => { look.tab = value; fill(); } } }), el("span", {}, text)))), adder, body);
   fill();

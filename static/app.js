@@ -5,7 +5,7 @@ import { $, el, arrive, button, icon, shelf, songRow, tapPlays, toast } from "./
 import * as store from "./store.js";
 import { loadConfig, albumPage, identify, passcode, topSongs } from "./api.js";
 import { showSong, stopPreview, key } from "./song.js";
-import { showLibrary, showCharts, showSearch, aimAtPeople, showSettings, chartCountry } from "./views.js";
+import { showLibrary, showCharts, showSearch, aimAtPeople, aimAtFiles, showSettings, chartCountry } from "./views.js";
 import { showMix } from "./mixes.js";
 import { showChat } from "./chat.js";
 import { showBring } from "./bring.js";
@@ -158,7 +158,7 @@ addEventListener("playerlike", () => { // the page behind shows the same heart
   const { view } = document.body.dataset;
   if (view === "library") showLibrary($("view-library"), links); else if (view === "song") $("view-song").redraw?.();
 });
-addEventListener("opensong", (e) => { document.body.classList.remove("player-open"); openSong(e.detail); });
+addEventListener("opensong", (e) => { document.body.classList.remove("player-open"); if (e.detail.file) { aimAtFiles(); visit("#library", {}); } else openSong(e.detail); });
 addEventListener("openlyrics", () => {
   document.body.classList.remove("player-open");
   if (document.body.dataset.view === "lyrics") (history.state?.inside ? links.back : () => { location.hash = "#listen"; })(); else visit("#lyrics", {});
