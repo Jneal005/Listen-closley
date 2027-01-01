@@ -23,14 +23,21 @@ export function mountLogo(element, name) {
     dot = document.createElement("b");
     home.append(dot);
   }
-  host.replaceChildren(...letters);
+  // Pressing it leads to the main screen, and plays the animation from the start.
+  const link = document.createElement("a");
+  link.href = "#listen";
+  link.draggable = false;
+  link.setAttribute("aria-label", `${name}, go to the main screen`);
+  link.append(...letters);
+  link.onclick = () => { playLogo(); scrollTo({ top: 0, behavior: calm.matches ? "auto" : "smooth" }); };
+  host.replaceChildren(link);
   document.fonts.ready.then(playLogo);
-  host.onclick = playLogo;
 }
 
 // The ball enters at the last letter and hops back to its place on the "i".
 export function playLogo() {
   if (calm.matches || !host || document.body.dataset.state === "recording") return;
+  for (const a of host.getAnimations({ subtree: true })) if (!(a instanceof CSSTransition)) a.cancel(); // pressed again before it ended
   const beat = 170, home = dot ? letters.indexOf(dot.parentElement) : 0;
   const route = letters.slice(home).reverse();
   route.forEach((letter, k) => {

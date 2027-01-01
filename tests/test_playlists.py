@@ -947,3 +947,22 @@ def test_up_next_keeps_its_order(page, how):
     page.get_by_role("button", name="Previous song").click()
     expect(now).to_have_text(order[20])
     assert page.problems == []
+
+
+@pytest.mark.parametrize("phone", [True, False])
+def test_the_logo_leads_home(page, phone):
+    page = page(phone=phone, finder=True, playlists=playlist("One", "Two"))
+    page.route("**/api/youtube?*", lambda r: r.fulfill(json={"ids": ["video-One"]}))
+    page.evaluate("location.hash = '#playlist-5'")
+    page.get_by_role("button", name="Play", exact=True).first.click()
+    going = "self.fakeVideo?.state === 1 && self.videos.length === 1"
+    expect(page.locator("#player")).to_contain_text("One"); page.wait_for_timeout(700)
+    was = page.evaluate(going)
+    hops = "document.querySelector('#name b').getAnimations().filter(a => a.playState === 'running').length"
+    page.wait_for_timeout(1500); assert page.evaluate(hops) == 0
+    for _ in range(2):  # again while it's still moving starts it over, and doesn't pile up
+        page.locator("#name").click(); page.wait_for_timeout(150)
+        assert page.evaluate(hops) == 1
+    expect(page.locator("#view-listen")).to_be_visible(); assert page.evaluate("location.hash") == "#listen"
+    expect(page.locator("#player")).to_contain_text("One"); assert was and page.evaluate(going)
+    page.go_back(); expect(page.locator("#view-playlist")).to_be_visible()
