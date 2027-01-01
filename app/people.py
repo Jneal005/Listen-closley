@@ -9,6 +9,9 @@ import base64
 import hashlib
 import json
 import re
+from collections import Counter
+from itertools import zip_longest
+from math import sqrt
 from urllib.parse import urlsplit
 
 from fastapi import Request
@@ -32,6 +35,7 @@ RESERVED = {"listen", "admin", "administrator", "owner", "support", "help", "off
 PICTURE = 30_000
 PAGE, LISTS, SONGS, FOUND = 200, 300, 1000, 20
 FOLLOWS = 500
+LATELY, EACH = 40, 8  # songs friends added: in all, and from one friend
 A_DAY, FROM_ONE, INBOX = 100, 50, 500  # shares one person can send a day, have waiting with someone, and have in all
 
 
@@ -115,6 +119,7 @@ CLEAR = "not exists (select 1 from blocks b where (b.user_id = p.user_id and b.b
 COVERS = "(select json_agg(x) from (select x from json_array_elements(case json_typeof(value::json->'songs') when 'array' then value::json->'songs' else '[]' end) x limit 12) t)"
 # Whether the person asking follows the other one, and the other way round.
 TIES = "exists (select 1 from follows f where f.user_id = %(me)s and f.followed = p.user_id), exists (select 1 from follows f where f.user_id = p.user_id and f.followed = %(me)s)"
+FRIENDS = "exists (select 1 from follows f where f.user_id = %(me)s and f.followed = p.user_id) and exists (select 1 from follows f where f.user_id = p.user_id and f.followed = %(me)s)"
 LENGTH = "case json_typeof(value::json->'songs') when 'array' then json_array_length(value::json->'songs') else 0 end"
 
 
@@ -126,6 +131,32 @@ async def mine(db, me: int) -> dict:
 
 async def unseen(db, me: int) -> int:
     return (await (await db.execute("select count(*) from shares s join profiles p on p.user_id = s.from_user where s.to_user = %(me)s and not s.seen and " + CLEAR, {"me": me})).fetchone())[0]
+
+
+MATCHED, MIXED, ENOUGH = 1000, 30, 5
+lead = lambda artist: re.split(r",| & | x | feat\.? | ft\.? | with ", artist, flags=re.I)[0].strip().lower()
+
+
+def compare(mine: list, theirs: list) -> dict:
+    """A rough score from 0 to 100 for how alike two collections are, what they share, and songs both might like."""
+    if min(len(mine), len(theirs)) < ENOUGH:
+        return {"score": None, "songs": [], "artists": [], "mix": [], "enough": ENOUGH}
+    have, other = {same(s) for s in mine}, {same(s) for s in theirs}
+    both = [s for s in mine if same(s) in other]
+    a, b = Counter(lead(s["artist"]) for s in mine), Counter(lead(s["artist"]) for s in theirs)
+    overlap = lambda x, y: sum(sqrt(x[k] * y[k]) for k in x.keys() & y.keys()) / sqrt(x.total() * y.total()) if x and y else None
+    parts = [(0.6, overlap(a, b)), (0.2, sqrt(len(both) / min(len(mine), len(theirs)))),
+             (0.2, overlap(Counter(s["genre"] for s in mine if "genre" in s), Counter(s["genre"] for s in theirs if "genre" in s)))]
+    parts = [(w, v) for w, v in parts if v is not None]
+    score = round(100 * sum(w * v for w, v in parts) / sum(w for w, _ in parts))
+    names = {lead(s["artist"]): s["artist"] for s in theirs + mine}
+    artists = sorted(a.keys() & b.keys(), key=lambda k: -min(a[k], b[k]))[:8]
+    # Songs only one of them has: artists they share first. Taken in turns, so neither side takes over.
+    turns = [sorted((s for s in songs if same(s) not in known), key=lambda s: -min(a[lead(s["artist"])], b[lead(s["artist"])])) for songs, known in ((theirs, have), (mine, other))]
+    mix = both[:MIXED // 3]
+    for pair in zip_longest(*turns):
+        mix += [s for s in pair if s]
+    return {"score": score, "songs": both[:20], "shared": len(both), "artists": [names[k] for k in artists], "mix": mix[:MIXED]}
 
 
 def add(api, signed_in, read, fail):
@@ -267,14 +298,44 @@ def add(api, signed_in, read, fail):
         return await signed_in(request, work, lock=True)
 
     @api.get("/friends")
-    async def friends(request: Request):
+    async def friends(request: Request, faces: bool = True):
         """Everyone I follow, and the newest of those who follow me. Nobody else can ask for this list."""
         async def work(db, me):
-            rows = await (await db.execute(f"select * from (select p.username, p.private, p.picture, {TIES}, (select max(created) from follows f where f.user_id = p.user_id and f.followed = %(me)s) at from profiles p where p.user_id in"
+            rows = await (await db.execute(f"select * from (select p.username, p.private, {'p.picture' if faces else 'null::bytea'}, {TIES}, (select max(created) from follows f where f.user_id = p.user_id and f.followed = %(me)s) at from profiles p where p.user_id in"
                                            " (select followed from follows where user_id = %(me)s union select user_id from follows where followed = %(me)s) and " + CLEAR + ") t(username, private, picture, follows, follows_you, at)"
                                            " order by follows desc, case when not follows then at end desc, lower(username) limit %(most)s", {"me": me[0], "most": FOLLOWS + 100})).fetchall()
-            return {"people": [face(*r[:5]) for r in rows]}
+            from .together import open_to_friends  # it builds on this file
+            on = await open_to_friends(db, me[0])
+            return {"people": [face(*r[:5]) | ({"session": on[r[0]]} if r[0] in on else {}) for r in rows]}
         return await signed_in(request, work)
+
+    @api.get("/friends/songs")
+    async def lately(request: Request):
+        """What friends with a public profile put in their library last. Favorites and plays aren't mentioned."""
+        async def work(db, me):
+            rows = await (await db.execute(f"select p.username, s.song from profiles p cross join lateral (select value::json->'song' song, (value::json->'at')::text at from items where user_id = p.user_id and kind = 'song' and value is not null"
+                                           " and (value::json->'mode')::text is distinct from '\"imported\"' order by (value::json->'at')::text desc nulls last limit %(each)s) s where not p.private and " + FRIENDS + " and " + CLEAR
+                                           + " order by s.at desc nulls last limit %(most)s", {"me": me[0], "each": EACH, "most": LATELY})).fetchall()
+            return {"songs": [{"song": song, "from": who} for who, raw in rows if (song := clean_song(raw))]}
+        return await signed_in(request, work)
+
+    @api.get("/people/{username}/match")
+    async def match(request: Request, username: str):
+        """How alike two friends' libraries and playlists are. Only for friends, and not with a private profile."""
+        async def work(db, me):
+            who = await find(db, me, username)
+            if not who or not (who[4] and who[5]):
+                return fail(404, "not_friends", "A music match needs a friend: you both have to follow each other.")
+            if who[2]:
+                return fail(404, "private", f"@{who[1]} keeps their library and playlists private.")
+            return {"username": who[1]} | compare(await everything(db, me[0]), await everything(db, who[0]))
+        return await signed_in(request, work)
+
+    async def everything(db, user: int) -> list:
+        """Songs from the library and playlists, newest first."""
+        rows = await (await db.execute("select value::json->'song' from items where user_id = %s and kind = 'song' and value is not null order by (value::json->'at')::text desc nulls last limit %s", (user, MATCHED))).fetchall()
+        lists = await (await db.execute("select x from items i, lateral json_array_elements(case json_typeof(i.value::json->'songs') when 'array' then i.value::json->'songs' else '[]' end) t(x) where user_id = %s and kind = 'playlist' and i.value is not null limit %s", (user, MATCHED))).fetchall()
+        return list({same(s): s for s in reversed(clean([r[0] for r in rows + lists]))}.values())[::-1]
 
     # ---- sharing ----
     @api.post("/shares")

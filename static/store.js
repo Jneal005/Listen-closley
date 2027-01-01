@@ -204,6 +204,6 @@ export function clearAll() {
 }
 
 // ---- settings ----
-const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "", playWith: "", autoplay: true, lyricStyle: "flow", smallPlayer: false };
+const DEFAULTS = { theme: "auto", service: "spotify", keepTrying: false, vibrate: true, country: "", playWith: "", autoplay: true, lyricStyle: "flow", smallPlayer: false, openSession: true };
 export const settings = { ...DEFAULTS, ...read("settings", {}) };
 export function set(key, value) { settings[key] = value; write("settings", settings); }

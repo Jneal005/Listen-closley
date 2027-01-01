@@ -8,7 +8,7 @@ import json
 from fastapi import Request
 from pydantic import BaseModel, Field
 
-from .people import CLEAR, NAME, clean, same, shown, words
+from .people import CLEAR, FRIENDS, NAME, clean, same, shown, words
 
 TABLES = """
 create table if not exists groups (id bigint generated always as identity primary key, owner bigint not null references users(id) on delete cascade, name text not null,
@@ -21,7 +21,6 @@ create table if not exists group_songs (id bigint generated always as identity p
   key text not null, value text not null, unique (group_id, key));
 """
 SONGS, PEOPLE, OWN, AT_ONCE = 500, 20, 50, 500
-FRIENDS = "exists (select 1 from follows f where f.user_id = %(me)s and f.followed = p.user_id) and exists (select 1 from follows f where f.user_id = p.user_id and f.followed = %(me)s)"
 
 
 class Group(BaseModel):

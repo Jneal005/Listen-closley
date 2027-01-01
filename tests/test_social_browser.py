@@ -66,3 +66,79 @@ def test_a_playlist_made_together(pair):
     bob.locator("#group-name").fill("Mine"); bob.get_by_role("button", name="Create").click()
     expect(theirs).to_contain_text("No songs yet")
     assert ann.problems == [] and bob.problems == []
+
+
+def play(page, one):
+    page.evaluate("s => dispatchEvent(new CustomEvent('playfrom', { detail: { song: s, list: [s] } }))", one)
+
+
+def quiet(page):
+    """Previews from a stand-in, so nothing leaves the test."""
+    from .test_playlists import sound
+    from .test_together_browser import part
+    page.route("https://audio-ssl.itunes.apple.com/**", lambda r: part(r, sound(60)))
+    page.evaluate("localStorage.setItem('settings', JSON.stringify({ playWith: 'preview' }))"); page.reload()
+    expect(page.locator("#profile .who")).to_be_visible()
+
+
+def test_joining_a_friend_and_reacting(pair):
+    ann, bob = pair(private=True)
+    quiet(ann); quiet(bob)
+    play(ann, song("One"))
+    ann.evaluate("location.hash = '#together'")
+    expect(ann.get_by_label("Show it to my friends")).to_be_checked()
+    ann.get_by_role("button", name="Start with what's playing").click()
+    bob.evaluate("location.hash = '#chat'"); bob.locator("#view-chat .tabs label", has_text="Friends").click()
+    friends = bob.locator(".friends")
+    expect(friends).to_contain_text("Listening to One by Ann")
+    shot(bob, "friend-listening-phone")
+    friends.get_by_role("link", name="Join").click()
+    bob.get_by_role("button", name="Join").click()
+    expect(ann.locator("#view-together .faces li")).to_have_count(2, timeout=10000)
+    bob.locator("#view-together").get_by_role("button", name="Fire").click()
+    expect(bob.locator("#reactions > span")).to_contain_text("@bob")
+    expect(ann.locator("#reactions > span")).to_contain_text("🔥", timeout=8000)
+    shot(ann, "reaction")
+    expect(ann.locator("#reactions > span")).to_have_count(0, timeout=8000)
+    ann.wait_for_timeout(3500)
+    assert ann.locator("#reactions > span").count() == 0  # shown once
+    # Hidden from friends, for those in it nothing changes.
+    expect(bob.get_by_label("Show it to my friends")).to_have_count(0)
+    ann.get_by_label("Show it to my friends").uncheck()
+    ann.wait_for_timeout(500)
+    bob.evaluate("location.hash = '#chat'")
+    expect(friends).to_contain_text("@ann")
+    expect(friends).not_to_contain_text("Listening to")
+    assert ann.evaluate("JSON.parse(localStorage.settings).openSession") is False
+    assert ann.problems == [] and bob.problems == []
+
+
+def test_friends_songs_and_match(pair):
+    mine = lambda *t: [{**entry(x, 1700000000000 + i), "song": song(x, "Abba")} for i, x in enumerate(t)]
+    ann, bob = pair(ann={"found_songs": mine("A", "B", "C", "D", "E", "F")}, bob={"found_songs": mine("A", "B", "X", "Y", "Z")})
+    from .test_accounts_browser import save
+    save(ann); save(bob)
+    bob.evaluate("location.hash = '#discover'")
+    shelf = bob.locator("#friendsongs")
+    expect(shelf.locator("li b")).to_have_text(["F", "E", "D", "C"])  # not the ones bob has
+    expect(shelf).to_contain_text("@ann")
+    shelf.scroll_into_view_if_needed(); shot(bob, "friendsongs-phone")
+    bob.evaluate("location.hash = '#person-ann'")
+    bob.get_by_role("link", name="Music match").click()
+    view = bob.locator("#view-match")
+    expect(view.locator("strong")).to_have_text(re.compile(r"^\d+%$"))
+    expect(view).to_contain_text("2 songs in common")
+    shot(bob, "match-phone")
+    view.get_by_role("button", name="Save to my playlists").click()
+    from .test_import import names
+    assert sorted(names(bob)["bob and ann"]) == list("ABCDEFXYZ")
+    view.get_by_role("button", name="Make it together").click()
+    expect(bob.locator("#view-group .faces li")).to_have_count(2)
+    ann.evaluate("location.hash = '#match-bob'"); shot(ann, "match")
+    ann.evaluate("location.hash = '#settings'"); ann.get_by_label("Private profile").check()
+    expect(ann.locator("#profile .who")).to_contain_text("Private")
+    bob.evaluate("location.hash = '#match-ann'")
+    expect(view).to_contain_text("private")
+    bob.evaluate("location.hash = '#discover'")
+    expect(shelf).to_be_empty()
+    assert ann.problems == [] and bob.problems == []

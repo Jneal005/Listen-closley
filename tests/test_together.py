@@ -67,3 +67,34 @@ def test_a_check_is_cheap(new):
     for _ in range(20):
         assert len(post(ann, at, queue_rev=1).content) < 1000
     print("ms of processor time each:", (time.process_time() - cpu) * 50)
+
+
+def befriend(a, b, an, bn):
+    post(a, f"/people/{bn}/follow", follow=True); post(b, f"/people/{an}/follow", follow=True)
+
+
+def test_friends_can_join(new):
+    ann, bob, eve = named(new, "ann"), named(new, "bob"), named(new, "eve")
+    befriend(ann, bob, "ann", "bob"); post(eve, "/people/ann/follow", follow=True)
+    seen = lambda c: [p.get("session") for p in get(c, "/friends").json()["people"] if p["username"] == "ann"][0]
+    at = "/together/" + start(ann, open=True).json()["code"]
+    assert seen(bob) == {"code": at[-10:], "title": "One", "artist": "Band"} and seen(eve) is None  # following alone shows nothing
+    post(bob, at + "/here")
+    assert post(bob, at + "/open", open=False).status_code == 404 and post(ann, at + "/open", open=False).json() == {"open": False}
+    assert seen(bob) is None
+    post(ann, at + "/open", open=True); post(ann, at + "/leave")
+    assert seen(bob) is None  # it goes on, but ann isn't in it
+    start(ann); assert seen(bob) is None  # hidden unless asked for
+
+
+def test_reactions(new):
+    ann, bob = named(new, "ann"), named(new, "bob")
+    at = "/together/" + start(ann).json()["code"]
+    react = lambda c, e="🔥": post(c, at + "/react", emoji=e)
+    assert react(bob).status_code == 404 and react(ann, "<b>").status_code == 422 and react(ann, "💩").status_code == 422
+    post(bob, at + "/here")
+    first = react(ann).json()["id"]
+    got = post(bob, at + "/here").json()["reactions"]
+    assert got == [{"id": first, "emoji": "🔥", "from": "ann"}]
+    assert post(bob, at + "/here", heard=first).json()["reactions"] == []
+    assert [react(ann).status_code for _ in range(12)] == [200] * 11 + [429]

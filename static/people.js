@@ -118,10 +118,12 @@ function followButton(p, then) {
 }
 // A person with a link to their page and a Follow button.
 function followRow(p, then) {
-  const note = el("span", { className: "soft" }), draw = () => { note.textContent = [tie(p), p.private && "Private"].filter(Boolean).join(", "); note.hidden = !note.textContent; };
+  const note = el("span", { className: "soft" }), draw = () => { note.textContent = p.session ? `Listening to ${p.session.title} by ${p.session.artist}` : [tie(p), p.private && "Private"].filter(Boolean).join(", "); note.hidden = !note.textContent; };
   draw();
-  return el("li", {}, avatar(p), el("a", { href: `#person-${p.username}` }, el("b", {}, `@${p.username}`), note), followButton(p, () => { draw(); then?.(); }));
+  return el("li", {}, avatar(p), el("a", { href: `#person-${p.username}` }, el("b", {}, `@${p.username}`), note), p.session && onAir(p.session), followButton(p, () => { draw(); then?.(); }));
 }
+// Only friends, and only if the one who started it lets them see it.
+const onAir = (s) => el("a", { href: `#together-${s.code}`, className: "solid" }, "Join");
 const personRow = (p, side) => el("li", {}, avatar(p), el("span", {}, `@${p.username}`), side);
 export async function findPeople(root, q) {
   const turn = (root.turn = root.asked = Symbol());
@@ -144,6 +146,12 @@ export async function showFriends(root, findSomeone) {
   if (!me.profile) return root.replaceChildren(el("div", { className: "panel" }, el("p", {}, "Pick a username first. Then you can follow people, and they can follow you."), toSettings("Pick a username")));
   root.replaceChildren(el("p", { className: "soft" }, "Loading…"));
   let all;
+  clearInterval(root.again); // who's listening changes while the tab is open
+  root.again = setInterval(async () => {
+    if (!root.isConnected || root.turn !== turn) return clearInterval(root.again);
+    if (document.hidden || root.hidden || document.body.dataset.view !== "chat") return;
+    try { const old = new Map(all.map((p) => [p.username, p.picture])), got = (await people.friends(false)).people.map((p) => ({ ...p, picture: old.get(p.username) ?? null })), was = JSON.stringify(all); if (root.turn === turn && JSON.stringify(got) !== was) { all = got; draw(); } } catch { /* tried again soon */ }
+  }, 30000);
   try { ({ people: all } = await people.friends()); } catch (e) { if (root.turn === turn) root.replaceChildren(failed(e, () => showFriends(root, findSomeone))); return; }
   if (root.turn !== turn) return;
   arrive();
@@ -157,6 +165,47 @@ export async function showFriends(root, findSomeone) {
     if (held) [...root.querySelectorAll("li")].find((li) => li.querySelector("b").textContent === held)?.querySelector("button").focus({ preventScroll: true });
   }
   draw();
+}
+
+// ---- what friends added lately: a part of Discover ----
+/** `known` holds "title artist" of songs not to show. */
+export function friendsShelf(openSong, known) {
+  const box = el("div", { id: "friendsongs" });
+  const fill = async () => {
+    if (!me.profile) return box.replaceChildren();
+    try {
+      const { songs } = await people.lately(), seen = new Set(), fresh = songs.filter(({ song }) => { const k = `${song.title} ${song.artist}`.toLowerCase(); return !known.has(k) && !seen.has(k) && seen.add(k); }).slice(0, 12);
+      box.replaceChildren(fresh.length ? el("section", { className: "shelf" }, el("h2", {}, "Friends added lately"), el("ul", {}, fresh.map(({ song, from }) => el("li", {}, playArt(song),
+        el("button", { type: "button", className: "open", on: { click: () => openSong(song) } }, el("b", {}, song.title), el("span", { className: "soft" }, song.artist), el("span", { className: "soft" }, `@${from}`)))))) : "");
+    } catch { /* Discover works without it */ }
+  };
+  box.fill = fill;
+  fill();
+  return box;
+}
+
+// ---- music match: how alike two friends' music is ----
+export async function showTaste(root, name, { back, openSong }) {
+  const turn = (root.turn = Symbol()), out = closed();
+  if (out) return root.replaceChildren(backButton(back), out);
+  root.replaceChildren(backButton(back), el("p", { className: "soft" }, "Comparing your music…"));
+  let m;
+  try { m = await people.match(name); } catch (e) { if (root.turn === turn) root.replaceChildren(backButton(back), ["nobody", "not_friends", "private"].includes(e.code) ? el("p", { className: "panel" }, e.message) : failed(e, () => showTaste(root, name, { back, openSong }))); return; }
+  if (root.turn !== turn) return;
+  arrive();
+  const title = el("h2", { className: "title", tabIndex: -1 }, `You and @${m.username}`);
+  if (m.score == null) return root.replaceChildren(backButton(back), title, el("p", { className: "panel" }, `You each need at least ${m.enough} songs in your library or playlists to compare.`));
+  const words = m.score >= 70 ? "You two could share one library." : m.score >= 40 ? "You have a lot in common." : m.score >= 15 ? "You meet in a few places." : "Very different tastes. There's plenty to discover.";
+  const bar = el("i"); bar.style.width = `${m.score}%`;
+  const list = { name: `${me.profile?.username ?? "Me"} and ${m.username}`, songs: m.mix };
+  root.replaceChildren(...[backButton(back), title,
+    el("div", { className: "artisthead matchhead" }, el("strong", {}, `${m.score}%`), el("div", {}, el("b", {}, words), el("span", { className: "meter" }, bar), el("p", { className: "soft" }, `${count(m.shared)} in common. A rough measure, from the artists, songs and styles in your libraries and playlists.`))),
+    m.artists.length > 0 && el("section", { className: "part" }, el("h3", {}, "Artists you both have"), el("p", {}, m.artists.join(", "))),
+    m.mix.length > 0 && el("section", { className: "part" }, el("div", { className: "parthead" }, el("h3", {}, "A playlist for you both"), el("div", { className: "playbuttons" }, [...playButtons(m.mix).children], button("Save to my playlists", (e) => {
+      if (!store.makePlaylist(list.name, m.mix)) return toast("This browser is out of space for playlists.");
+      e.currentTarget.disabled = true; toast(`"${list.name}" is now in your playlists.`);
+    }, "outline"), button("Make it together", async () => { try { const { id } = await groups.make(list.name, m.mix.map(store.keep)); await groups.person(id, m.username, true); location.hash = `#group-${id}`; } catch (e) { toast(said(e)); } }, "outline"))), trackList(m.mix, { openSong })),
+    m.songs.length > 0 && el("section", { className: "part" }, el("h3", {}, "Songs you both have"), el("ul", { className: "rows wide" }, m.songs.map((s) => songRow(s, openSong))))].filter(Boolean));
 }
 
 // ---- someone's page ----
@@ -175,10 +224,12 @@ export async function showPerson(root, id, { back, openSong, openPerson }) {
   const songs = [...(p.songs ?? [])], rows = el("div");
   const draw = (next) => rows.replaceChildren(el("ol", { className: "rows wide" }, songs.map((s) => songRow(s, openSong))),
     next != null ? el("button", { type: "button", className: "outline", on: { click: async (e) => { e.target.disabled = true; try { const more = await people.person(name, next); songs.push(...more.songs); draw(more.next); } catch (err) { e.target.disabled = false; toast(said(err)); } } } }, "Show more") : "");
-  const bond = el("p", { className: "soft" }, tie(p));
+  const bond = el("p", { className: "soft" }), match = el("a", { href: `#match-${p.username}`, className: "outline" }, "Music match");
+  const tied = () => { bond.textContent = tie(p); match.hidden = !p.songs || tie(p) !== "Friends"; };
+  tied();
   const page = [backButton(back), el("div", { className: "artisthead personhead" }, avatar(p, "huge"), el("div", {}, el("h2", { tabIndex: -1 }, `@${p.username}`),
     el("p", { className: "soft" }, p.songs ? `${count(p.total)} and ${p.playlists.length} ${p.playlists.length === 1 ? "playlist" : "playlists"}` : "Private profile"), bond)),
-    el("div", { className: "playbuttons personbuttons" }, !p.you && followButton(p, () => { bond.textContent = tie(p); }), button("Copy link to this profile", () => copy(`${location.origin}/#person-${p.username}`), "outline"),
+    el("div", { className: "playbuttons personbuttons" }, !p.you && followButton(p, tied), match, button("Copy link to this profile", () => copy(`${location.origin}/#person-${p.username}`), "outline"),
       p.you ? el("a", { href: "#settings", className: "outline" }, "Change my profile") : button("Block or report", () => keepAway(p, back), "quiet")),
     p.you && el("p", { className: "soft" }, p.private ? "Your profile is private, so others see only your username and picture." : "This is what others see.")];
   if (!p.songs) page.push(el("p", { className: "panel" }, `@${p.username} keeps their library and playlists private.`));

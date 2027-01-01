@@ -16,6 +16,7 @@ let on = null; // the session: { code, host, rev, queue_rev, media, position, pl
 let waiting = null, sending = false; // a change on its way to the server
 let held = false, stuck = false; // quiet on this device only; the browser wants a press first
 let moved = 0, jumps = 0, lead = 0, checkLead = false, resumed = 0, rested = 0, trouble = false;
+let heard = 0, own = new Set(); // reactions
 let signature = "", timer = 0, ticker = 0;
 
 // ---- the shared clock ----
@@ -66,7 +67,7 @@ function problem(e) {
 // ---- following the others ----
 function take(s) {
   const old = on, song = current();
-  on = { ...old, code: s.code, host: s.host, rev: s.rev, queue_rev: s.queue_rev, media: s.media, position: s.position, playing: s.playing, stamp: s.stamp, leader: s.device, people: s.people ? s.people.map((p) => ({ ...old.people?.find((x) => x.username === p.username), ...p })) : old.people };
+  on = { ...old, code: s.code, host: s.host, rev: s.rev, queue_rev: s.queue_rev, media: s.media, position: s.position, playing: s.playing, stamp: s.stamp, leader: s.device, open: s.open, yours: s.yours, people: s.people ? s.people.map((p) => ({ ...old.people?.find((x) => x.username === p.username), ...p })) : old.people };
   if (s.queue_rev !== old.queue_rev && !s.songs) { on.rev = 0; on.queue_rev = 0; return; } // the list comes with the next answer
   const { songs, spot } = steer.list();
   if (s.songs || spot !== s.spot) { steerQuietly(s.songs ?? songs, s.spot); }
@@ -105,11 +106,12 @@ async function poll() {
   if (!on) return;
   const { code } = on;
   try {
-    const known = on.people?.every((p) => "picture" in p), s = await ask(() => session.here(code, on.queue_rev, !known));
+    const known = on.people?.every((p) => "picture" in p), s = await ask(() => session.here(code, on.queue_rev, !known, heard));
     if (on?.code !== code) return;
     trouble = false;
+    for (const r of s.reactions ?? []) { heard = Math.max(heard, r.id); if (!own.has(r.id)) float(r.emoji, r.from); }
     const people = on.people?.map((p) => p.username).join();
-    if (!sending && !waiting) { if (s.rev !== on.rev) take(s); else Object.assign(on, { stamp: s.stamp, position: s.position, playing: s.playing, people: s.people.map((p) => ({ ...on.people?.find((x) => x.username === p.username), ...p })) }); }
+    if (!sending && !waiting) { if (s.rev !== on.rev) take(s); else Object.assign(on, { stamp: s.stamp, position: s.position, playing: s.playing, open: s.open, yours: s.yours, people: s.people.map((p) => ({ ...on.people?.find((x) => x.username === p.username), ...p })) }); }
     if (on.people?.map((p) => p.username).join() !== people) changed();
   } catch (e) { if (on?.code === code) problem(e); }
   if (!on) return;
@@ -123,7 +125,7 @@ document.addEventListener("visibilitychange", () => { if (on && !document.hidden
 
 /** What the player tells this file while a session is on. */
 const party = {
-  say, tick,
+  say, tick, reactions: () => reactionBar(),
   leading: () => on.leader === device,
   look() { if (on.rev && sign() !== signature) say({}); }, // the list was changed here
   words: () => { const n = (on.people?.length ?? 1) - 1; return n > 0 ? `Together with ${n === 1 ? `@${on.people.find((p) => p.username !== me.profile?.username)?.username}` : `${n} others`}` : "Together: nobody else yet"; },
@@ -156,11 +158,12 @@ const party = {
 function begin(s, songs) {
   clearInterval(ticker);
   on = { code: s.code, rev: 0, queue_rev: 0, media: null, people: [], since: Date.now() };
+  heard = 0; own = new Set();
   waiting = null; sending = false; held = false; stuck = false; rested = 0; moved = 0;
   keeper.set(s.code);
   if (songs) { // started here: what's on stays on
     signature = sign();
-    Object.assign(on, { host: s.host, rev: s.rev, queue_rev: s.queue_rev, media: s.media, position: s.position, playing: s.playing, stamp: s.stamp, leader: s.device, people: s.people });
+    Object.assign(on, { host: s.host, rev: s.rev, queue_rev: s.queue_rev, media: s.media, position: s.position, playing: s.playing, stamp: s.stamp, leader: s.device, open: s.open, yours: s.yours, people: s.people });
   }
   steer.attach(party);
   if (!songs) take({ songs: [], ...s });
@@ -172,7 +175,7 @@ async function start() {
   steer.trim(MOST);
   const { songs, spot } = steer.list(), here = position(), playing = isPlaying();
   const media = here.how === "youtube" ? videoId() : here.how === "preview" && here.length ? "preview" : null;
-  const s = await ask(() => session.start({ device, songs: songs.map(store.keep), spot, media, position: here.time || 0, playing }));
+  const s = await ask(() => session.start({ device, songs: songs.map(store.keep), spot, media, position: here.time || 0, playing, open: store.settings.openSession }));
   begin(s, true);
   if (!media) steer.play(spot); // Apple Music's player, or nothing loaded yet: start the song in a way that can be shared
 }
@@ -195,6 +198,22 @@ async function leave() {
   end();
   try { await session.leave(code); } catch { /* the others see it in a moment anyway */ }
 }
+
+// ---- reactions: a quick emoji everyone in the session sees for a moment ----
+const EMOJI = ["❤️", "🔥", "😂", "😍", "👏", "🎉", "😢", "👎"], NAMES = ["Love it", "Fire", "Funny", "Wow", "Applause", "Party", "Sad", "Not for me"];
+function float(emoji, from) {
+  const bubble = el("span", {}, el("i", { "aria-hidden": "true" }, emoji), el("span", { className: "by" }, `@${from}`), el("span", { className: "unseen" }, `: ${NAMES[EMOJI.indexOf(emoji)]}`));
+  bubble.style.setProperty("--x", `${Math.round(Math.random() * 40)}px`);
+  $("reactions").append(bubble);
+  setTimeout(() => bubble.remove(), 3200);
+}
+export const reactionBar = () => el("div", { className: "reactionbar", role: "group", "aria-label": "React" }, EMOJI.map((emoji, i) => el("button", { type: "button", "aria-label": NAMES[i], title: NAMES[i], on: { click: async () => {
+  if (!on) return;
+  float(emoji, me.profile.username);
+  try { own.add((await session.react(on.code, emoji)).id); } catch (e) { toast(said(e)); }
+} } }, emoji)));
+const openSwitch = (now, change) => el("label", { className: "check" }, el("span", {}, el("b", {}, "Show it to my friends"), el("span", { className: "soft" }, "They see what's on and can join, in Chat under Friends. Nobody else does.")),
+  el("input", { type: "checkbox", checked: now, on: { change: (e) => change(e.target.checked, e.target) } }));
 
 // ---- the screen ----
 function changed() { if (document.body.dataset.view === "together") $("view-together").redraw?.(); if (current()) drawAll(); invite(); }
@@ -223,10 +242,13 @@ export function showTogether(root, code, { back }) {
       me.invites.map((i) => el("div", { className: "panel" }, el("h3", {}, `@${i.from} is listening and asked you to join`), button("Join", act(() => join(i.code), "Joining…")))),
       last && el("div", { className: "panel" }, el("h3", {}, "You were in a session"), button("Go back in", act(async () => { try { await join(last); } catch (e) { if (e.code === "gone") { keeper.set(null); draw(); } throw e; } }, "Joining…"), "outline")),
       el("div", { className: "panel" }, el("h3", {}, "Start one"), song ? el("div", { className: "songline" }, art(song), el("span", {}, el("b", {}, song.title), el("span", { className: "soft" }, song.artist))) : el("p", {}, "Play a song, an album or a playlist first, then come back here."),
+        song && openSwitch(store.settings.openSession, (v) => store.set("openSession", v)),
         song && button("Start with what's playing", act(start, "Starting…")))).flat().filter(Boolean));
   };
   const inside = () => [el("div", { className: "panel joinpanel" }, el("h3", {}, on.host === me.profile.username ? "Your session is on" : `@${on.host}'s session`), faces(on.people),
     el("p", { className: "soft" }, "Play, pause, skip or pick something else anywhere in the app, and it happens for everyone within a few seconds."),
+    reactionBar(),
+    on.yours && openSwitch(on.open, async (v, box) => { try { on.open = (await session.open(on.code, v)).open; store.set("openSession", v); } catch (e) { box.checked = !v; toast(said(e)); } }),
     el("div", { className: "playbuttons" }, button("Copy the link", () => copy(`${location.origin}/#together-${on.code}`)), button("Leave", () => leave(), "outline"))),
     el("div", { className: "panel joinpanel" }, el("h3", {}, "Ask someone to join"), el("p", { className: "soft" }, "They see it when they open Listen. A message with the link is quicker."),
       (root.picker ??= peoplePicker("Invite", async (p) => { await session.invite(on.code, p.username); toast(`@${p.username} sees your invitation in Listen.`); }, "Invited"))),

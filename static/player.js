@@ -406,6 +406,7 @@ function drawRest() {
   const old = $("rest").querySelector(".queue"), y = old?.scrollTop ?? 0, panel = scroller.scrollTop, held = old ? [...old.querySelectorAll(".open")].indexOf(document.activeElement) : -1;
   $("rest").replaceChildren(...[
     document.body.dataset.accounts && el("button", { type: "button", className: `outline togetherbutton${party ? " in" : ""}`, on: { click: () => dispatchEvent(new Event("opentogether")) } }, icon("people"), party ? party.words() : "Listen together"),
+    party && party.reactions(),
     how === "preview" && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; }, change: () => party?.say({ position: audio.currentTime }) } }),
    el("button", { type: "button", className: "auto", role: "switch", "aria-checked": String((store.settings.autoplay || !!party) && how !== "apple"), disabled: how === "apple" || !!party, on: { click: (e) => {
       store.set("autoplay", !store.settings.autoplay);

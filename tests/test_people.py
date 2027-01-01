@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.people import clean_song
+from app.people import clean_song, compare
 
 from .test_accounts import OURS, URL, google, needs_database, new, sync  # noqa: F401
 
@@ -187,6 +187,7 @@ def test_following(new):
     assert follow(ann, "ann").status_code == 422 and follow(ann, "nobody_x").status_code == 404 and follow(new(), "bob").status_code == 401
     assert follow(ann, "BOB").json() == {"follows": True, "follows_you": False} == follow(ann, "bob").json()
     follow(eve, "ann")
+    assert get(ann, "/friends?faces=false").json() == get(ann, "/friends").json()
     assert ties(ann) == [("bob", True, False), ("eve", False, True)] and ties(bob) == [("ann", False, True)]
     page = get(ann, "/people/bob").json()
     assert page["follows"] is True and "songs" not in page and get(ann, "/people/bob/playlists/p1").status_code == 404  # private stays private
@@ -214,3 +215,33 @@ def test_leaving(new):
     import psycopg
     with psycopg.connect(URL) as db:
         assert db.execute("select (select count(*) from shares) + (select count(*) from blocks) + (select count(*) from profiles)").fetchone()[0] == 1
+
+
+def test_comparing():
+    by = lambda artist, *titles, **more: [{"title": t, "artist": artist, **more} for t in titles]
+    a, b = by("Abba", "1", "2", "3") + by("Blur", "4", "5"), by("Abba feat. Cher", "6") + by("ABBA", "1", "7") + by("Cure", "8", "9")
+    got = compare(a, b)
+    assert 30 < got["score"] < 80 and got["shared"] == 1 and got["songs"] == by("Abba", "1") and got["artists"] == ["Abba"]
+    titles = [s["title"] for s in got["mix"]]
+    assert titles[:3] == ["1", "6", "2"] and sorted(titles) == list("123456789")
+    assert compare(a, a)["score"] == 100 and compare(a, by("Zed", *"abcde"))["score"] == 0
+    assert compare(a, b[:2])["score"] is None
+
+
+@needs_database
+def test_friends_songs_and_match(new):
+    ann, bob, eve = named(new, "ann"), named(new, "bob"), named(new, "eve")
+    sync(ann, 0, *[("song", f"s{n}", entry(f"S{n}", 1700000000000 + n)) for n in range(12)], ("song", "im", {**entry("Brought", 1800000000000), "mode": "imported"}), ("play", "p", {"at": 1, "song": song("Played")}))
+    sync(bob, 0, *[("song", f"s{n}", entry(f"S{n}", n)) for n in range(6, 9)], ("playlist", "l", {"name": "x", "songs": [song("L1"), song("L2"), 5]}))
+    follow = lambda c, who: post(c, f"/people/{who}/follow", follow=True)
+    follow(bob, "ann"); follow(ann, "eve")
+    assert get(bob, "/friends/songs").json()["songs"] == [] and get(bob, "/people/ann/match").status_code == 404  # not friends yet
+    follow(ann, "bob")
+    new_songs = get(bob, "/friends/songs").json()["songs"]
+    assert new_songs == [{"song": song(f"S{n}"), "from": "ann"} for n in range(11, 3, -1)]
+    got = get(bob, "/people/ann/match").json()
+    assert got["username"] == "ann" and got["shared"] == 3 and got["score"] > 80 and "Played" not in str(got) and '"at"' not in str(got)
+    assert get(eve, "/people/ann/match").status_code == 404
+    post(ann, "/profile", username="ann", private=True)
+    assert get(bob, "/friends/songs").json()["songs"] == [] and get(bob, "/people/ann/match").json()["error"]["code"] == "private"
+    assert get(ann, "/people/bob/match").json()["score"] > 80
