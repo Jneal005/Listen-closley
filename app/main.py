@@ -5,6 +5,7 @@ import hashlib
 import json
 import hmac
 import logging
+import os
 from importlib.util import find_spec
 from datetime import date
 from typing import Literal
@@ -59,7 +60,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def headers(request: Request, call_next):
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' https: data: blob:; media-src data: blob: https:; script-src 'self' https://www.youtube.com; "
+            "default-src 'self'; img-src 'self' https: data: blob:; media-src data: blob: https:; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; "
             "frame-src https://www.youtube-nocookie.com https://www.youtube.com https://embed.music.apple.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
         )
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -261,5 +262,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
     async def index():
         return FileResponse(ROOT / "static" / "index.html")
 
+    if (ROOT / "public" / "split").exists() and not os.getenv("VERCEL"):  # Vercel serves the public folder itself, without running this app
+        app.mount("/split", StaticFiles(directory=ROOT / "public" / "split"))
     app.mount("/", StaticFiles(directory=ROOT / "static"))
     return app

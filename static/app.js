@@ -20,6 +20,8 @@ import { showDiscover } from "./discover.js";
 import { mountPlayer, setFinder, pause, toggle, playSongs, isCurrent, queueSong } from "./player.js";
 import { showPlaylist, songMenu, addToPlaylist } from "./playlists.js";
 import { showPerson, showShared, showTaste } from "./people.js";
+import { showSplit } from "./stems.js";
+import { ownFiles } from "./files.js";
 import { showPodcasts, showPodcast } from "./podcasts.js";
 import { showMessages } from "./messages.js";
 import { showGroup } from "./groups.js";
@@ -71,12 +73,12 @@ function visit(hash, data) {
 function go() {
   const here = history.state ?? {}, [, name, id] = location.hash.match(/^#([a-z]+)(?:-([\w-]+))?$/) ?? [];
   const who = id ? { id } : here.artist;
-  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist" || name === "person" || name === "shared" || name === "group" || name === "match" || name === "message" || name === "podcast") && id) || name === "podcasts" || name === "lyrics" || name === "import" || name === "together" || (name === "mix" && (id || here.mix)) ? name : "listen";
+  const view = name in VIEWS || (name === "song" && here.song) || (name === "artist" && who) || ((name === "album" || name === "playlist" || name === "person" || name === "shared" || name === "group" || name === "match" || name === "message" || name === "podcast" || name === "split") && id) || name === "podcasts" || name === "lyrics" || name === "import" || name === "together" || (name === "mix" && (id || here.mix)) ? name : "listen";
   stopPreview();
   if ($("sheet").open) $("sheet").close();
   arrive();
   document.body.dataset.view = view;
-  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "person", "shared", "together", "group", "match", "message", "podcasts", "podcast", "lyrics", "import"]) $(`view-${part}`).hidden = part !== view;
+  for (const part of [...Object.keys(VIEWS), "song", "artist", "album", "playlist", "mix", "person", "shared", "together", "group", "match", "message", "podcasts", "podcast", "split", "lyrics", "import"]) $(`view-${part}`).hidden = part !== view;
   for (const a of $("nav").children) a.hash === `#${view}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   const root = $(`view-${view}`), back = here.inside ? links.back : () => { location.hash = "#listen"; };
   if (view === "listen") { drawAdd(); showLatest(); showPopular(); draw(); }
@@ -96,6 +98,7 @@ function go() {
   if (view === "person") showPerson(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#search"; } });
   if (view === "shared") showShared(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#library"; } });
   if (view === "match") showTaste(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#chat"; } });
+  if (view === "split") showSplit(root, id, { files: ownFiles, back: () => { aimAtFiles(); here.inside ? history.back() : (location.hash = "#library"); } });
   if (view === "podcasts") showPodcasts(root, chartCountry(), { back: here.inside ? links.back : () => { location.hash = "#discover"; } });
   if (view === "podcast") showPodcast(root, id, { back: () => (here.inside ? history.back() : (location.hash = "#podcasts")) });
   if (view === "message") showMessages(root, id, { ...links, back: here.inside ? links.back : () => { location.hash = "#chat"; } });

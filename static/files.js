@@ -3,6 +3,7 @@
 import { $, el, icon, button, songRow, songButtons, toast } from "./ui.js";
 import { playSongs, playButtons, queueSong } from "./player.js";
 import { sheet, item } from "./playlists.js";
+import { splitDrop } from "./stems.js";
 
 const store = (mode, job) => open().then((db) => new Promise((done, fail) => {
   const t = db.transaction("files", mode), ask = job(t.objectStore("files"));
@@ -21,6 +22,12 @@ async function load() {
   return list;
 }
 export const blobOf = (song) => blobs.get(song.file) ?? null;
+/** For splitting a file into tracks: one file with what's in it, and ways to add one. */
+export const ownFiles = {
+  async find(id) { const f = (await load().catch(() => [])).find((x) => x.id === id); return f ? { song: songOf(f), blob: blobs.get(id) } : null; },
+  async add(file) { await takeIn([file]); const f = list?.find((x) => x.name === file.name && x.size === file.size); return f ? { song: songOf(f), blob: blobs.get(f.id) } : null; },
+  keep: (file) => takeIn([file]),
+};
 const songOf = (f) => ({ title: f.title, artist: f.artist, file: f.id, video: f.video, seconds: f.seconds, art_url: f.art });
 
 // ---- adding ----
@@ -94,16 +101,16 @@ export function showFiles(root) {
   const draw = () => {
     if (!body.isConnected) { if (drawAgain === draw) drawAgain = null; return; }
     const busy = note && el("p", { className: "panel", role: "status" }, note);
-    if (!list.length) return body.replaceChildren(...[busy, el("div", { className: "panel" }, el("h3", {}, "Your own videos and music"), el("p", {}, "Add video or music files from this device and play them here, with the same player and queue as everything else."),
+    if (!list.length) return body.replaceChildren(...[busy, drop, el("div", { className: "panel" }, el("h3", {}, "Your own videos and music"), el("p", {}, "Add video or music files from this device and play them here, with the same player and queue as everything else."),
       filePicker("Add files", takeIn, "solid"), about())].filter(Boolean));
     const found = list.filter((f) => `${f.title} ${f.artist}`.toLowerCase().includes(words.trim().toLowerCase())), songs = found.map(songOf);
     rows.replaceChildren(found.length ? el("ul", { className: "rows wide" }, found.map((f, i) => songRow(songs[i], () => playSongs(songs, i), { note: [f.video ? "video" : "music", f.seconds && time(f.seconds), size(f.size)].filter(Boolean).join(", "), extra: el("div", { className: "moves" }, songButtons(songs[i])) }))) : el("p", { className: "soft" }, "No files match."));
-    if (!rows.isConnected) body.replaceChildren(top, rows, foot);
+    if (!rows.isConnected) body.replaceChildren(drop, top, rows, foot);
     top.replaceChildren(...[busy, el("p", { className: "soft" }, `${list.length} ${list.length === 1 ? "file" : "files"}, ${size(list.reduce((n, f) => n + f.size, 0))} on this device.`)].filter(Boolean));
     if (!bar.isConnected) top.after(bar);
     const play = playButtons(songs); buttons.replaceWith(play); buttons = play;
   };
-  const rows = el("div"), top = el("div"), foot = about();
+  const drop = splitDrop(ownFiles), rows = el("div"), top = el("div"), foot = about();
   const input = el("input", { type: "search", id: "file-words", placeholder: "Search your files", "aria-label": "Search your files", value: words, on: { input: () => { words = input.value; draw(); } } });
   let buttons = el("div");
   const bar = el("div", { className: "bar" }, input, buttons);
@@ -120,11 +127,12 @@ export function fileMenu(song) {
   const done = (fn) => () => { $("sheet").close(); fn(); };
   sheet(song.title, el("p", { className: "soft" }, song.artist),
     item("play", "Play", done(() => playSongs([song]))), item("next", "Play next", done(() => queueSong(song, true))), item("queue", "Add to queue", done(() => queueSong(song, false))),
+    item("split", "Split into tracks", done(() => { location.hash = `#split-${song.file}`; })),
     item("list", "Change the name", () => rename(song)),
     item("trash", "Remove from Listen", () => sheet(`Remove "${song.title}"?`, el("p", {}, "This removes Listen's copy. The original on your device isn't touched."),
       el("div", { className: "playbuttons" }, button("Keep it", () => $("sheet").close()), button("Remove", async () => {
         try { await store("readwrite", (s) => s.delete(song.file)); } catch { return toast("It couldn't be removed. Try again."); }
-        list = list?.filter((f) => f.id !== song.file); blobs.delete(song.file);
+        list = list?.filter((f) => f.id !== song.file); blobs.delete(song.file); dispatchEvent(new CustomEvent("fileremoved", { detail: song.file }));
         $("sheet").close(); drawAgain?.(); toast("Removed.");
       }, "outline")))));
 }
