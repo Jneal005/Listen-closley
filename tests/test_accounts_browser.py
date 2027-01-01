@@ -383,3 +383,27 @@ def test_friends(world):
     expect(ann.locator("#chat-words")).to_be_visible()
     expect(friends).to_be_hidden()
     assert ann.problems == [] and bob.problems == []
+
+
+def test_phone_pictures(world, tmp_path):
+    """A large sideways photo, on phones where some ways of opening it don't work."""
+    from PIL import Image
+    ann = world.device("ann"); ann.set_viewport_size({"width": 390, "height": 844})
+    profile(ann, "ann")
+    photo = Image.new("RGB", (4032, 3024), "red"); photo.paste("blue", (0, 0, 2016, 3024))  # left half blue; turned upright: top half
+    exif = Image.Exif(); exif[0x0112] = 6
+    photo.save(tmp_path / "IMG_1.jpg", exif=exif, quality=90); (tmp_path / "bad.jpg").write_bytes(b"x" * 5000)
+    corner = "(async () => { const i = new Image(); i.src = document.querySelector('#profile .who img').src; await i.decode(); const c = document.createElement('canvas').getContext('2d'); c.drawImage(i, 0, 0); return [[10, 140], [180, 10]].map(([x, y]) => c.getImageData(x, y, 1, 1).data[0] > 128); })()"
+    breaks = ["", "self.createImageBitmap = () => { throw new Error(); }", "URL.createObjectURL = () => 'blob:nothing'"]
+    for n, broken in enumerate(breaks):
+        ann.reload(); expect(ann.locator("#profile .who")).to_be_visible(); ann.evaluate(f"() => {{ {broken} }}")
+        if n: ann.get_by_role("button", name="Remove picture").click(); expect(ann.locator("#profile .who img")).to_have_count(0)
+        with ann.expect_file_chooser() as picked: ann.locator(".pickface" if n else "#profile .filebutton").click()
+        picked.value.set_files(tmp_path / "IMG_1.jpg")
+        expect(ann.locator("#profile .who img")).to_be_visible(timeout=15000)
+        assert ann.evaluate(corner) == [True, False], broken
+    shot(ann, "picture-phone")
+    ann.locator("#picture-file").set_input_files(tmp_path / "bad.jpg")
+    expect(ann.locator("#toast")).to_contain_text("couldn't be opened here (image/jpeg, 0.0 MB)")
+    ann.locator("#picture-file").set_input_files(tmp_path / "IMG_1.jpg")
+    expect(ann.locator("#toast")).to_contain_text("picture is saved", timeout=15000)

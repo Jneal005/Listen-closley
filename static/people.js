@@ -47,6 +47,11 @@ export function profilePanel() {
   const hide = (on, change) => el("label", { className: "check" }, el("span", {}, el("b", {}, "Private profile"), el("span", { className: "soft" }, "Others see only your username and picture, not your library or playlists. You can still share.")),
     el("input", { type: "checkbox", checked: on, disabled: form.busy, on: { change } }));
 
+  // One chooser for as long as the page is open. A phone can lose the picked photo if it's replaced while the photos are open.
+  const chooser = el("input", { type: "file", id: "picture-file", accept: "image/jpeg,image/png,image/webp", "aria-label": "Your picture", on: { change: () => {
+    const [file] = chooser.files;
+    if (file) act(async () => { try { return await people.picture(await shrink(file)); } catch (e) { toast(said(e)); throw e; } finally { chooser.value = ""; } }, () => toast("Your picture is saved."))();
+  } } });
   const first = () => [el("h3", {}, "Your profile"), el("p", {}, "Pick a username to share songs and playlists with other people and look at theirs. Until you do, nobody can see you here."),
     el("form", { className: "mailform", on: { submit: act(() => people.save(form.name.trim(), form.private), () => { fresh(); toast(`You're @${me.profile.username} now.`); }) } },
       el("label", { htmlFor: "username" }, "Username"), field(form.name ?? ""),
@@ -55,9 +60,9 @@ export function profilePanel() {
       el("div", { className: "playbuttons" }, el("button", { className: "solid", disabled: form.busy }, form.busy ? "One moment…" : "Create my profile")))];
 
   const mine = () => {
-    const p = me.profile, chooser = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", on: { change: (e) => { const [file] = e.target.files; if (file) act(async () => people.picture(await shrink(file)), () => toast("Your picture is saved."))(); } } });
+    const p = me.profile;
     return [el("h3", {}, "Your profile"),
-      el("div", { className: "who" }, avatar(p, "big"), el("div", {}, el("b", {}, `@${p.username}`), el("span", { className: "soft" }, p.private ? "Private" : "Visible to people who are signed in"), el("a", { href: `#person-${p.username}` }, "See my profile"))),
+      el("div", { className: "who" }, el("label", { htmlFor: "picture-file", className: "pickface", title: p.picture ? "Change picture" : "Add a picture" }, avatar(p, "big"), el("span", { className: "plus", "aria-hidden": "true" }, icon("plus"))), el("div", {}, el("b", {}, `@${p.username}`), el("span", { className: "soft" }, p.private ? "Private" : "Visible to people who are signed in"), el("a", { href: `#person-${p.username}` }, "See my profile"))),
       el("div", { className: "playbuttons" }, el("label", { className: "outline filebutton" }, chooser, form.busy ? "One moment…" : p.picture ? "Change picture" : "Add a picture"),
         p.picture && button("Remove picture", act(() => people.picture(null)), "quiet"),
         form.name == null && button("Change username", () => { form.name = p.username; draw(); box.querySelector("#username").select(); }, "quiet")),
@@ -76,13 +81,31 @@ export function profilePanel() {
   return box;
 }
 // A small square picture. Drawing it again also leaves out the place and camera details a photo can hold.
+// Phones differ in how they open large or unusual photos, so there are several ways, the lightest first.
+const picture = (src) => new Promise((done, fail) => { const i = el("img", { alt: "" }); i.onload = () => done(i); i.onerror = () => fail(new Error()); i.src = src; });
+const WAYS = [
+  async (file) => { const url = URL.createObjectURL(file); try { return { image: await picture(url), end: () => URL.revokeObjectURL(url) }; } catch (e) { URL.revokeObjectURL(url); throw e; } },
+  async (file) => ({ image: await createImageBitmap(file, { resizeWidth: 768, resizeQuality: "high" }) }),
+  async (file) => ({ image: await createImageBitmap(file) }),
+  async (file) => ({ image: await picture(await new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = fail; r.readAsDataURL(file); })) }),
+];
 async function shrink(file) {
-  let image;
-  try { image = await createImageBitmap(file); } catch { throw new Error("That picture couldn't be opened. Try a JPG or PNG."); }
-  const size = 192, side = Math.min(image.width, image.height), canvas = el("canvas", { width: size, height: size }), pen = canvas.getContext("2d");
+  if (file.size < 200) throw new Error("Your phone didn't hand over that photo. Try again, or take a screenshot of it and pick that."); // an iPhone sometimes gives an empty stand-in
+  const size = 192, canvas = el("canvas", { width: size, height: size }), pen = canvas.getContext("2d");
+  let drawn = false;
+  for (const way of WAYS) {
+    try {
+      const { image, end } = await way(file), w = image.naturalWidth || image.width, h = image.naturalHeight || image.height, side = Math.min(w, h);
+      pen.clearRect(0, 0, size, size);
+      pen.imageSmoothingQuality = "high";
+      pen.drawImage(image, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+      image.close?.(); end?.();
+      if (side > 0 && pen.getImageData(0, 0, size, size).data.some((v) => v)) { drawn = true; break; } // a phone short of memory draws nothing, without saying so
+    } catch { /* the next way */ }
+  }
+  if (!drawn) throw new Error(`That picture couldn't be opened here (${file.type || "unknown kind"}, ${(file.size / 1e6).toFixed(1)} MB). Take a screenshot of it and pick that instead.`);
+  pen.globalCompositeOperation = "destination-over"; // white behind anything see-through
   pen.fillStyle = "#fff"; pen.fillRect(0, 0, size, size);
-  pen.imageSmoothingQuality = "high";
-  pen.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, size, size);
   for (const quality of [0.85, 0.7, 0.5, 0.3]) {
     const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
     if (data.length < 39000) return data;

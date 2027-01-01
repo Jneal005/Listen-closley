@@ -12,13 +12,14 @@ import { instrumentals, lyricVideos, songDetails, youtubeVideos } from "./api.js
 
 const WAYS = { preview: "Previews", youtube: "YouTube", apple: "Apple Music" };
 const NOTES = {
-  preview: "30 seconds of each song, provided courtesy of iTunes.",
-  youtube: "Full songs, free. YouTube may show ads.",
+  preview: "30 seconds of each song, provided courtesy of iTunes. Keeps playing when you leave Listen.",
+  youtube: "Full songs, free. YouTube may show ads. On a phone it pauses when you leave Listen, and goes on when you come back. YouTube's own app can float music over other apps if you have YouTube Premium.",
   apple: "Full songs if you sign in to Apple Music in the player and have a subscription, otherwise 30 seconds. Press Next for the next song, because autoplay can't reach this player.",
 };
 const audio = new Audio();
 const clip = el("video", { controls: true, playsInline: true, "aria-label": "Your video" }); // a person's own video files
 let fileUrl = null;
+let soundOnly = false; // play the person's videos as sound, which a phone lets carry on in the background
 let queue = [], at = -1, turn = null, playing = false, repeat = false, misses = 0;
 let finder = false; // can the server look up YouTube videos?
 let face = null; // the cover and name in the player, kept while the song stays the same
@@ -219,13 +220,55 @@ function playFile(song, mine) {
   if (!blob) return skip(song, "This file isn't on this device any more.");
   if (fileUrl) URL.revokeObjectURL(fileUrl);
   fileUrl = URL.createObjectURL(blob);
-  if (!song.video) { clearStage(); song.preview_url = fileUrl; return playPreview(song, mine); } // as music, so it goes on with the phone locked
+  if (!song.video || soundOnly) { clearStage(); song.preview_url = fileUrl; return playPreview(song, mine); } // as music, so it goes on with the phone locked
   if (!clip.isConnected) { clearStage(); $("stage").replaceChildren(clip); document.body.classList.add("has-stage"); }
   clip.src = fileUrl;
   clip.play().then(() => { misses = 0; }).catch((e) => { if (turn === mine && !["AbortError", "NotAllowedError"].includes(e.name)) skip(song, "This file couldn't be played."); });
 }
-clip.onplay = clip.onpause = () => { if (clip.isConnected) { playing = !clip.paused; drawNow(); } };
+clip.onplay = clip.onpause = () => { if (clip.isConnected) { playing = !clip.paused; if (!playing) stopped = Date.now(); drawNow(); } };
 clip.onended = () => { if (clip.isConnected) ended(); };
+
+/** Goes on as sound or as video, from the same moment. */
+function asSound(on, going = playing) {
+  const song = current(), old = on ? clip : audio, time = old.currentTime, next = on ? audio : clip, mine = turn;
+  soundOnly = on;
+  if (!song?.video) return drawAll();
+  audio.pause();
+  if (on) { clearStage(); song.preview_url = fileUrl; } else { clearStage(); $("stage").replaceChildren(clip); document.body.classList.add("has-stage"); }
+  next.addEventListener("loadedmetadata", () => { if (turn === mine && time > 0) next.currentTime = time; }, { once: true });
+  next.src = fileUrl;
+  if (going) next.play().catch(() => {}); // refused: the play button is there to press
+  drawAll();
+}
+const canFloat = () => (clip.webkitSupportsPresentationMode ? clip.webkitSupportsPresentationMode("picture-in-picture") : !!document.pictureInPictureEnabled); // an iPhone's home screen apps say no only to the first
+const floating = () => document.pictureInPictureElement === clip || clip.webkitPresentationMode === "picture-in-picture";
+async function float() {
+  try {
+    if (clip.webkitSetPresentationMode) clip.webkitSetPresentationMode(floating() ? "inline" : "picture-in-picture");
+    else if (floating()) await document.exitPictureInPicture(); else await clip.requestPictureInPicture();
+  } catch { toast("A small window doesn't work here. Sound only does."); }
+}
+
+// ---- leaving the app and coming back ----
+// A phone pauses video when another app is opened, but lets sound go on. So a person's own video goes on as sound until
+// they're back. YouTube's rules don't allow playing unseen: its player waits, and goes on from there.
+let stopped = 0, left = null; // when something was last paused; what was on when they left
+const handheld = matchMedia("(pointer: coarse)");
+document.addEventListener("visibilitychange", () => {
+  const going = playing || Date.now() - stopped < 300; // some phones pause it just before they say so
+  if (document.hidden) {
+    left = null;
+    if (!handheld.matches || party || !going) return;
+    if (clip.isConnected && !floating()) { left = "clip"; asSound(true, true); }
+    else if (video) left = video;
+    return;
+  }
+  const what = left;
+  left = null;
+  if (what === "clip" && soundOnly && current()?.video) { const on = playing || audio.paused && !audio.ended && Date.now() - stopped < 300; asSound(false, on || audio.currentTime === 0); }
+  else if (what === "clip") soundOnly = false;
+  else if (what && what === video && !party && video.getPlayerState?.() === 2) video.playVideo();
+});
 
 // ---- previews ----
 function playPreview(song, mine) {
@@ -242,7 +285,7 @@ function playPreview(song, mine) {
     skip(song, song.file ? "This file couldn't be played." : song.episode ? "This episode couldn't be played." : "The preview couldn't be played.");
   });
 }
-audio.onplay = audio.onpause = () => { if (silent()) return; playing = !audio.paused; if (!playing) keepPlace(); drawNow(); };
+audio.onplay = audio.onpause = () => { if (silent()) return; playing = !audio.paused; if (!playing) { stopped = Date.now(); keepPlace(); } drawNow(); };
 audio.onended = () => { if (silent()) return; if (current()?.episode) store.finishEpisode(current()); ended(); };
 let kept = 0;
 function keepPlace() { // in an episode, to carry on there another time
@@ -263,6 +306,8 @@ audio.ontimeupdate = () => {
   if (s && audio.duration) s.value = String((audio.currentTime / audio.duration) * 100);
   if ($("times") && audio.duration) $("times").textContent = `${clock(audio.currentTime)} of ${clock(audio.duration)}`;
   if (playing && Date.now() - kept > 5000) keepPlace();
+  // With the app in the background an iPhone may not let the next one start once the sound has stopped, so it starts just before.
+  if (document.hidden && playing && !silent() && !party && store.settings.autoplay && audio.duration - audio.currentTime < 0.6 && (at + 1 < queue.length || repeat)) { if (current().episode) store.finishEpisode(current()); ended(); }
 };
 const jump = (by) => { if (audio.duration) audio.currentTime = Math.min(audio.duration - 1, Math.max(0, audio.currentTime + by)); };
 
@@ -326,6 +371,7 @@ async function playYouTube(song, mine, given) {
           if (!frame.isConnected) return;
           if (data === 1) on.started();
           playing = data === 1 || data === 3;
+          if (data === 2) stopped = Date.now();
           drawNow();
           if (data === 1 || data === 2) party?.pressed(data === 1);
           if (data === 0) ended();
@@ -445,7 +491,7 @@ let pressed = null; // the song picked in the list. Safari doesn't focus a press
 function drawRest() {
   party?.look();
   if (!current()) return $("rest").replaceChildren();
-  const coming = queue.slice(at + 1), { file, video: moving, episode } = current(), how = file ? "file" : episode ? "episode" : way();
+  const coming = queue.slice(at + 1), { file, episode } = current(), movie = file && current().video, moving = movie && !soundOnly, how = file ? "file" : episode ? "episode" : way();
   const pick = (value) => el("label", {}, el("input", { type: "radio", name: "playwith", value, checked: how === value, on: { change: () => { store.set("playWith", value); clearStage(); play(at); } } }), el("span", {}, WAYS[value]));
   // The list stays put when a song in it is pressed. When another song starts by itself, it comes into view.
   const scroller = getComputedStyle($("rest")).overflowY === "auto" ? $("rest") : $("player");
@@ -455,6 +501,7 @@ function drawRest() {
     party && party.reactions(),
     (how === "preview" || episode || (file && !moving)) && el("input", { type: "range", id: "seek", min: 0, max: 100, step: "any", value: 0, "aria-label": episode ? "Position in the episode" : file ? "Position in the song" : "Position in the preview", on: { input: (e) => { if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration; }, change: () => party?.say({ position: audio.currentTime }) } }),
     (episode || (file && !moving)) && el("p", { className: "soft small", id: "times" }, audio.duration ? `${clock(audio.currentTime)} of ${clock(audio.duration)}` : ""),
+    movie && el("div", { className: "playbuttons jumps" }, button(soundOnly ? "Show the video" : "Sound only", () => asSound(!soundOnly), "outline"), moving && canFloat() && button("Small window", float, "outline")),
     episode && el("div", { className: "playbuttons jumps" }, el("button", { type: "button", className: "outline", "aria-label": "Back 15 seconds", on: { click: () => jump(-15) } }, "Back 15 s"), el("button", { type: "button", className: "outline", "aria-label": "Forward 30 seconds", on: { click: () => jump(30) } }, "Forward 30 s")),
    el("button", { type: "button", className: "auto", role: "switch", "aria-checked": String((store.settings.autoplay || !!party) && how !== "apple"), disabled: how === "apple" || !!party, on: { click: (e) => {
       store.set("autoplay", !store.settings.autoplay);
@@ -462,7 +509,12 @@ function drawRest() {
       toast(store.settings.autoplay ? "Autoplay is on. The next song starts by itself." : "Autoplay is off. Music stops when this song ends.");
     } } }, el("span", {}, "Autoplay"), el("i")),
     !own(current()) && el("div", { className: "switch", role: "radiogroup", "aria-label": "Play with" }, Object.keys(WAYS).filter((w) => !party || w !== "apple").map(pick)),
-    el("p", { className: "soft small" }, file ? "From this device. Only you can play it." : episode ? "Full episode, from the show's own host. It can have ads." : NOTES[how]),
+    el("p", { className: "soft small" }, file ? `From this device. Only you can play it. ${moving ? "On a phone it goes on as sound when you leave Listen. If yours pauses it, press Sound only first." : "Keeps playing when you leave Listen."}` : episode ? "Full episode, from the show's own host. It can have ads. Keeps playing when you leave Listen." : NOTES[how]),
+    how === "youtube" && el("a", { className: "outline inyoutube", target: "_blank", rel: "noopener noreferrer", href: store.links(current()).youtube.url, on: { click: (e) => { // at the same spot, and quiet here
+      const id = videoId(), t = Math.floor(position().time || 0);
+      if (id) e.currentTarget.href = `https://www.youtube.com/watch?v=${id}${t > 5 ? `&t=${t}s` : ""}`;
+      pause();
+    } } }, "Open in YouTube"),
     el("div", { className: "nexthead" }, el("h2", {}, "Up next"),
       round("shuffle", "Shuffle what's next", () => { queue = [...queue.slice(0, at + 1), ...mix(queue.slice(at + 1))]; drawAll(); }, { disabled: coming.length < 2 }),
       round("repeat", "Repeat the list", () => { repeat = !repeat; drawAll(); }, { "aria-pressed": String(repeat) })),
