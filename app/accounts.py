@@ -20,7 +20,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from . import groups, mail, messages, people, together
+from . import groups, mail, messages, people, push, together
 from .config import Settings
 
 log = logging.getLogger("uvicorn.error")
@@ -101,7 +101,7 @@ class Store:
         async with await psycopg.AsyncConnection.connect(self.url, connect_timeout=10, prepare_threshold=None) as db:
             if not self.ready:
                 await db.execute("select pg_advisory_xact_lock(7311)")  # two copies starting at once
-                await db.execute(TABLES + people.TABLES + together.TABLES + groups.TABLES + messages.TABLES)
+                await db.execute(TABLES + people.TABLES + together.TABLES + groups.TABLES + messages.TABLES + push.TABLES)
                 await db.commit()
                 self.ready = True
             yield db
@@ -434,5 +434,8 @@ def router(s: Settings, http: httpx.AsyncClient) -> APIRouter:
     people.add(api, signed_in, read, fail)
     together.add(api, signed_in, read, fail)
     groups.add(api, signed_in, read, fail)
-    messages.add(api, signed_in, read, fail, waiting)
+    contact = lambda request: home(request) if secure(request) else "https://localhost"
+    pushing = push.Push(http, store)
+    push.add(api, signed_in, read, fail, pushing, lambda request: hashed(request.cookies[name(request)]), contact)
+    messages.add(api, signed_in, read, fail, waiting, pushing, contact)
     return api

@@ -9,6 +9,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "numpy>=1.26",
     "psycopg[binary]>=3.2",
+    "cryptography>=43",
 ]
 
 [tool.vercel]

@@ -207,3 +207,60 @@ def test_a_request(world):  # noqa: F811
     expect(b).not_to_contain_text("would like to chat")
     expect(a).not_to_contain_text("arrived as a request", timeout=9000)
     assert [p for p in ann.problems if "409" not in p] == [] and bob.problems == []
+
+
+# A browser's own notification service can't be reached here, so its address is made up. Everything after that is real.
+SUBSCRIBE = """(keys) => { let on = null;
+  const sub = (o) => ({ options: { applicationServerKey: o.applicationServerKey.buffer }, toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/bob', keys }), unsubscribe: async () => { on = null; return true; } });
+  PushManager.prototype.subscribe = async function (o) { if (!o.userVisibleOnly || o.applicationServerKey.length !== 65) throw new Error('bad'); return (on = sub(o)); };
+  PushManager.prototype.getSubscription = async () => on; }"""
+
+
+def test_notifications(pair, world):  # noqa: F811
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from app.push import b64, point
+    from .test_push import AUTH, opened
+    ann, bob = pair(); quiet(ann)
+    phone = ec.generate_private_key(ec.SECP256R1())
+    keys = {"p256dh": b64(point(phone)), "auth": AUTH}
+    bob.context.grant_permissions(["notifications"], origin=world.url)
+    bob.add_init_script(f"({SUBSCRIBE})({json.dumps(keys)})"); bob.reload()
+    cdp, seen = bob.context.new_cdp_session(bob), []
+    cdp.on("ServiceWorker.workerRegistrationUpdated", lambda e: seen.extend(r["registrationId"] for r in e["registrations"] if not r["isDeleted"]))
+    cdp.send("ServiceWorker.enable")
+    shown = lambda: bob.evaluate("navigator.serviceWorker.ready.then(r => r.getNotifications()).then(l => l.map(n => [n.title, n.body, n.tag]))")
+
+    def deliver():
+        cdp.send("ServiceWorker.deliverPushMessage", {"origin": world.url, "registrationId": seen[-1], "data": opened(world.pushed[-1].content, phone).decode()})
+        bob.wait_for_timeout(700)
+    bob.evaluate("location.hash = '#chat'"); bob.locator("#view-chat label", has_text="Friends").click()
+    expect(bob.locator(".offer")).to_contain_text("Know when a friend writes"); bob.wait_for_timeout(500); shot(bob, "notify-offer")
+    bob.evaluate("location.hash = '#settings'")
+    panel = bob.locator("#notifications")
+    panel.get_by_role("button", name="Turn on notifications").click()
+    expect(panel).to_contain_text("On for this device"); panel.scroll_into_view_if_needed(); shot(bob, "notify-panel")
+    panel.get_by_role("button", name="Send a test").click(); expect(bob.locator("#toast")).to_contain_text("Sent")
+    deliver(); assert shown() == [["Listen", "Notifications work on this device.", "test"]]
+    bob.evaluate("navigator.serviceWorker.ready.then(r => r.getNotifications()).then(l => l.forEach(n => n.close()))")
+    # Listen is closed: the message shows, and a newer one takes its place.
+    bob.goto("about:blank")
+    for words in ("Hi Bob", "Are you there?"):
+        ask(ann, "/chats/bob", "POST", kind="text", text=words); deliver()
+    bob.goto(f"{world.url}/#settings")
+    assert shown() == [["@ann", "Are you there?", "chat-ann"]]
+    # Opening it leads to the chat, and clears it.
+    bob.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: '/#message-ann' } }))")
+    expect(bob.locator("#view-message .said")).to_have_text(["Hi Bob", "Are you there?"])
+    bob.wait_for_timeout(400); assert shown() == []
+    # In front, the chat shows the message at once.
+    ask(ann, "/chats/bob", "POST", kind="text", text="Three"); before = len(world.pushed); deliver()
+    expect(bob.locator("#view-message .said")).to_have_count(3, timeout=2500)
+    # It stays on after opening Listen again, and ends with signing out.
+    bob.evaluate("location.hash = '#settings'"); bob.reload(); expect(panel).to_contain_text("On for this device")
+    panel.get_by_role("button", name="Turn off").click(); expect(panel.get_by_role("button", name="Turn on notifications")).to_be_visible()
+    ask(ann, "/chats/bob", "POST", kind="text", text="Four"); assert len(world.pushed) == before
+    panel.get_by_role("button", name="Turn on notifications").click(); expect(panel).to_contain_text("On for this device")
+    bob.get_by_role("button", name="Sign out").click(); expect(panel).to_be_hidden()
+    bob.wait_for_timeout(500); assert bob.evaluate("JSON.parse(localStorage.settings).notify") is False
+    ask(ann, "/chats/bob", "POST", kind="text", text="Five"); assert len(world.pushed) == before
+    assert ann.problems == [] and bob.problems == []

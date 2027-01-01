@@ -28,7 +28,8 @@ def world(tmp_path, monkeypatch, inbox):
     import os
     import psycopg
     google = Google()
-    reply = lambda r: google(r) if "googleapis" in str(r.url) else httpx.Response(200, json={"results": [], "feed": {"results": []}})
+    pushed = []
+    reply = lambda r: (pushed.append(r), httpx.Response(201))[1] if r.url.host == "fcm.googleapis.com" else google(r) if "googleapis" in str(r.url) else httpx.Response(200, json={"results": [], "feed": {"results": []}})
     app = create_app(Settings(data_dir=tmp_path, database_url=URL, google_id="id", google_secret="s", mail_address="listen@mail.test", mail_password="p"), httpx.AsyncClient(transport=httpx.MockTransport(reply)))
 
     def consent(request):  # Google's page, where the person picks their account
@@ -62,12 +63,12 @@ def world(tmp_path, monkeypatch, inbox):
             if sign_in:
                 enter(page)
             return page
-        yield SimpleNamespace(device=device, url=url, inbox=inbox)
+        yield SimpleNamespace(device=device, url=url, inbox=inbox, pushed=pushed)
         b.close()
     server.should_exit = True
     thread.join(5)
     with psycopg.connect(URL, autocommit=True) as db:
-        db.execute("drop table if exists items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, chats, messages, groups, group_people, group_songs, rooms, room_people, room_invites, room_reactions")
+        db.execute("drop table if exists pushes, server_keys, items, sessions, users, codes, suggestions, profiles, shares, blocks, follows, chats, messages, groups, group_people, group_songs, rooms, room_people, room_invites, room_reactions")
 
 
 def enter(page):
@@ -274,6 +275,7 @@ def test_profiles_and_sharing(world, tmp_path):
     from PIL import Image
     Image.effect_noise((1600, 900), 90).convert("RGB").save(tmp_path / "me.png")
     ann.locator("#profile input[type=file]").set_input_files(tmp_path / "me.png")
+    ann.get_by_role("button", name="Save picture").click()
     expect(ann.locator("#person img")).to_be_visible()
     assert ann.evaluate("(async () => { const i = new Image(); i.src = document.querySelector('#person img').src; await i.decode(); return [i.width, i.height, i.src.length < 41000]; })()") == [192, 192, True]
     shot(ann, "profile-mine")
@@ -400,10 +402,54 @@ def test_phone_pictures(world, tmp_path):
         if n: ann.get_by_role("button", name="Remove picture").click(); expect(ann.locator("#profile .who img")).to_have_count(0)
         with ann.expect_file_chooser() as picked: ann.locator(".pickface" if n else "#profile .filebutton").click()
         picked.value.set_files(tmp_path / "IMG_1.jpg")
+        ann.get_by_role("button", name="Save picture").click(timeout=15000)
         expect(ann.locator("#profile .who img")).to_be_visible(timeout=15000)
         assert ann.evaluate(corner) == [True, False], broken
     shot(ann, "picture-phone")
     ann.locator("#picture-file").set_input_files(tmp_path / "bad.jpg")
     expect(ann.locator("#toast")).to_contain_text("couldn't be opened here (image/jpeg, 0.0 MB)")
     ann.locator("#picture-file").set_input_files(tmp_path / "IMG_1.jpg")
+    ann.get_by_role("button", name="Save picture").click(timeout=15000)
     expect(ann.locator("#toast")).to_contain_text("picture is saved", timeout=15000)
+
+
+def test_fitting_a_picture(world, tmp_path):
+    """Dragging, pinching, the slider and the keys all decide which part of the photo is used."""
+    from PIL import Image
+    ann = world.device("ann"); ann.set_viewport_size({"width": 390, "height": 844}); profile(ann, "ann")
+    photo = Image.new("RGB", (900, 300), "red"); photo.paste("lime", (300, 0, 600, 300)); photo.paste("blue", (600, 0, 900, 300)); photo.save(tmp_path / "wide.png")
+    at = lambda where, *spots: ann.evaluate("""async ([w, spots]) => { let c = document.querySelector(w); if (c.tagName === 'IMG') { await c.decode(); const d = document.createElement('canvas'); d.width = d.height = 192; d.getContext('2d').drawImage(c, 0, 0); c = d; }
+        return spots.map(([x, y]) => { const p = c.getContext('2d').getImageData(x * c.width, y * c.height, 1, 1).data; return 'rgb'[[0, 1, 2].reduce((a, b) => p[b] > p[a] ? b : a)]; }).join(''); }""", [where, spots])
+    left, mid, right = (0.1, 0.5), (0.5, 0.5), (0.9, 0.5)
+    def choose():
+        ann.locator("#picture-file").set_input_files(tmp_path / "wide.png"); expect(ann.locator(".cropper")).to_be_visible(); ann.wait_for_timeout(500)
+        return ann.locator(".cropper").bounding_box()
+    box = choose(); assert at(".cropper", left, mid, right) == "ggg"
+    x, y, w = box["x"], box["y"], box["width"]
+    drag = lambda a, b: (ann.mouse.move(x + w * a, y + w / 2), ann.mouse.down(), ann.mouse.move(x + w * b, y + w / 2, steps=4), ann.mouse.up())
+    drag(0.2, 0.7); assert at(".cropper", left, mid, right) == "rgg"  # half a circle to the right
+    for _ in range(4): drag(0.1, 0.9)
+    assert at(".cropper", left, mid, right) == "rrr"  # it stops at the edge
+    shot(ann, "crop-phone")
+    ann.get_by_role("button", name="Save picture").click(); expect(ann.locator("#profile .who img")).to_be_visible()
+    assert at("#profile .who img", left, mid, right) == "rrr" and not ann.locator("#sheet").is_visible()
+    # Two fingers apart around the line between red and green make it bigger, and that line stays put.
+    choose(); drag(0.2, 0.7)
+    cdp = ann.context.new_cdp_session(ann)
+    touch = lambda kind, *spots: cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": x + w * s, "y": y + w / 2, "id": n} for n, s in enumerate(spots)]})
+    touch("touchStart", 0.4, 0.6)
+    for step in range(1, 11): touch("touchMove", 0.4 - step * 0.03, 0.6 + step * 0.03)
+    touch("touchEnd")
+    zoom = float(ann.get_by_label("Zoom", exact=True).input_value()); assert 3 < zoom <= 5, zoom
+    assert at(".cropper", (0.45, 0.5), (0.55, 0.5)) == "rg"
+    ann.get_by_label("Zoom", exact=True).fill("1"); assert at(".cropper", (0.45, 0.5), (0.55, 0.5)) == "rg"
+    ann.locator(".cropper").focus()
+    for _ in range(10): ann.keyboard.press("ArrowRight")
+    assert at(".cropper", left, mid, right) == "ggg"
+    ann.get_by_role("button", name="Zoom in").click(); ann.get_by_role("button", name="Cancel").click()
+    assert at("#profile .who img", mid) == "r"  # nothing changed
+    # If it can't be saved, the photo stays open to try again.
+    ann.route("**/api/account/picture", lambda r: r.abort()); choose(); ann.get_by_role("button", name="Save picture").click()
+    expect(ann.locator("#sheet [role=alert]")).to_contain_text("Couldn't reach the server"); ann.unroute("**/api/account/picture")
+    ann.get_by_role("button", name="Save picture").click(); expect(ann.locator("#sheet")).to_be_hidden(); assert at("#profile .who img", mid) == "g"
+    assert ann.problems == []

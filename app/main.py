@@ -5,6 +5,7 @@ import hashlib
 import json
 import hmac
 import logging
+from importlib.util import find_spec
 from datetime import date
 from typing import Literal
 from contextlib import asynccontextmanager
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             "youtube": bool(youtube),
             "accounts": s.accounts_ready,
             "suggestions": s.accounts_ready,
+            "push": s.accounts_ready and bool(find_spec("cryptography")),
             "signin": s.signin if s.accounts_ready else [],
             "locked": bool(s.passcode),
             "modes": {m: {"ready": bool(chains[m]), "seconds": SECONDS[m]} for m in ("listen", "hum")},

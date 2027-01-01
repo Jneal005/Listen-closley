@@ -5,6 +5,7 @@ import { sheet } from "./playlists.js";
 import { avatar, closed, toSettings, keepAway } from "./people.js";
 import { join, offer, inSession } from "./together.js";
 import { me, look } from "./sync.js";
+import { seen } from "./notify.js";
 import { chats, search } from "./api.js";
 import * as store from "./store.js";
 
@@ -67,6 +68,7 @@ export function showMessages(root, name, { back, openSong }) {
       list = [...list.filter((m) => kept.has(m.id) || (full && m.id < low)), ...got.messages];
       for (const m of list) if (m.kind === "session" && (!full || m.id >= low)) m.live = live.has(m.id);
     } else { list = got.messages; more = got.more; }
+    seen(got.username).catch(() => {});
     chat = { ...got, picture: after ? chat.picture : got.picture };
     if (first) build();
     if (got.messages.length) { lastNew = Date.now(); if (me.messages) look(); }
@@ -87,6 +89,8 @@ export function showMessages(root, name, { back, openSong }) {
   root.onpointerdown = root.onkeydown = touch;
   const woke = () => { if (root.turn !== turn) return document.removeEventListener("visibilitychange", woke); if (!document.hidden && here()) { touched = 0; touch(); } };
   document.addEventListener("visibilitychange", woke);
+  const pushed = () => { if (root.turn !== turn) return removeEventListener("pushed", pushed); if (here() && !document.hidden) load().catch(() => {}); };
+  addEventListener("pushed", pushed);
   const gone = (e) => { if (e.code !== "nobody" || root.turn !== turn) return false; root.turn = null; root.replaceChildren(backButton(back), el("p", { className: "panel" }, e.message)); return true; };
 
   async function send(what) {

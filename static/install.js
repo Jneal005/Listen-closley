@@ -4,7 +4,7 @@ import { sheet } from "./playlists.js";
 import * as store from "./store.js";
 
 const UA = navigator.userAgent;
-const apple = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1); // an iPad says it's a Mac
+export const apple = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1); // an iPad says it's a Mac
 const phone = apple || /Android/.test(UA);
 export const installed = () => navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
 

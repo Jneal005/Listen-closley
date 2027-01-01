@@ -29,6 +29,7 @@ export const groups = { list: () => mine("/groups"), told: () => mine("/groups/t
 const talk = (name) => `/chats/${encodeURIComponent(name)}`;
 export const chats = { list: (faces = true) => mine(`/chats${faces ? "" : "?faces=false"}`), one: (name, after = 0) => mine(`${talk(name)}?after=${after}`), older: (name, before) => mine(`${talk(name)}?before=${before}`), send: (name, what) => mine(talk(name), "POST", what),
   answer: (name, how) => mine(`${talk(name)}/${how}`, "POST"), takeBack: (name, id) => mine(`${talk(name)}/${id}`, "DELETE") };
+export const push = { key: () => mine("/push"), on: (device) => mine("/push", "POST", device), off: () => mine("/push", "DELETE"), test: () => mine("/push/test", "POST") };
 export const session = { start: (state) => mine("/together", "POST", state), look: (code) => mine(`/together/${code}`), open: (code, open) => mine(`/together/${code}/open`, "POST", { open }), react: (code, emoji) => mine(`/together/${code}/react`, "POST", { emoji }), here: (code, queue_rev, faces, heard = 0) => mine(`/together/${code}/here`, "POST", { queue_rev, faces, heard }), change: (code, state) => mine(`/together/${code}/change`, "POST", state),
   leave: (code) => mine(`/together/${code}/leave`, "POST"), invite: (code, to) => mine(`/together/${code}/invite`, "POST", { to }) };
 export const loadConfig = () => get("/api/config");

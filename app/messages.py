@@ -11,6 +11,7 @@ from fastapi import Request
 from pydantic import BaseModel, Field
 
 from .people import CLEAR, FRIENDS, clean_song, find, shown
+from .push import TEXT
 
 TABLES = """
 create table if not exists chats (id bigint generated always as identity primary key, low bigint not null references users(id) on delete cascade, high bigint not null references users(id) on delete cascade,
@@ -46,7 +47,7 @@ async def unread(db, me: int) -> int:
     return (await (await db.execute(f"select count(*) from (select c.id, {READ} seen " + MINE + ") x where exists (select 1 from messages m where m.chat_id = x.id and m.id > x.seen and m.from_user <> %(me)s)", {"me": me})).fetchone())[0]
 
 
-def add(api, signed_in, read, fail, waiting):
+def add(api, signed_in, read, fail, waiting, push, contact):
     nobody = lambda: fail(404, "nobody", "Nobody here has that username.")
     bad = lambda: fail(422, "bad_request", "That couldn't be read.")
 
@@ -106,6 +107,7 @@ def add(api, signed_in, read, fail, waiting):
     @api.post("/chats/{username}")
     async def write(request: Request, username: str):
         given = await read(request, Message, 20_000)
+        tell = []  # the other person's devices, and what to show there
 
         async def work(db, me):
             if not given:
@@ -138,8 +140,17 @@ def add(api, signed_in, read, fail, waiting):
                 await db.execute("update chats set accepted = true, ignored = false where id = %s", (c[0],))
             i, at = await (await db.execute("insert into messages (chat_id, from_user, kind, value) values (%s, %s, %s, %s) returning id, extract(epoch from created)::bigint",
                                             (c[0], me[0], given.kind, json.dumps(value, ensure_ascii=False, separators=(",", ":"))))).fetchone()
+            if how != "waiting":  # a request from someone they don't follow stays quiet
+                devices = await push.devices(db, who[0])
+                if devices:
+                    mine = (await (await db.execute("select username from profiles where user_id = %s", (me[0],))).fetchone())[0]
+                    words = f"Sent a song: {value['title']} by {value['artist']}" if given.kind == "song" else "Wants to listen together" if given.kind == "session" else value
+                    tell.extend((devices, {"title": f"@{mine}", "body": words if len(words) <= TEXT else words[:TEXT - 1] + "…", "url": f"/#message-{mine}", "tag": f"chat-{mine}", "count": await unread(db, who[0])}))
             return {"id": i, "at": at, "state": "open" if how == "request" else how}
-        return await signed_in(request, work, lock=True)
+        reply = await signed_in(request, work, lock=True)
+        if tell and isinstance(reply, dict):  # it's saved by now, and nobody waits for a lock
+            await push.send(*tell, contact(request))
+        return reply
 
     @api.post("/chats/{username}/{answer}")
     async def answer_request(request: Request, username: str, answer: Literal["accept", "ignore"]):

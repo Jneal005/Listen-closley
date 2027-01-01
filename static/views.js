@@ -1,4 +1,5 @@
 // Library, charts, search and settings.
+import { notifyPanel } from "./notify.js";
 import { suggestionPanel } from "./suggestions.js";
 import { updatePanel } from "./update.js";
 import { addPanel } from "./install.js";
@@ -211,7 +212,7 @@ export function showSettings(root) {
   const check = (key, title, note) => el("label", { className: "check" }, el("span", {}, el("b", {}, title), el("span", { className: "soft" }, note)),
     el("input", { type: "checkbox", checked: s[key], on: { change: (e) => store.set(key, e.target.checked) } }));
   root.replaceChildren(el("h2", { className: "title" }, "Settings"),
-    el("div", { className: "panels" }, accountPanel(), profilePanel(), updatePanel(), el("div", { className: "panel settings" },
+    el("div", { className: "panels" }, accountPanel(), profilePanel(), notifyPanel(), updatePanel(), el("div", { className: "panel settings" },
       select("Appearance", [["auto", "Same as device"], ["light", "Light"], ["dark", "Dark"]], s.theme, (v) => { store.set("theme", v); self.applyTheme(); }),
       select("Open songs in", [["spotify", "Spotify"], ["youtube", "YouTube"], ["apple_music", "Apple Music"]], s.service, (v) => store.set("service", v)),
       check("keepTrying", "Keep trying", "If there's no match, listen again, up to 3 times. Each try uses one song lookup."),

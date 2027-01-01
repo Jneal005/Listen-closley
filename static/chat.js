@@ -5,6 +5,7 @@ import { playSongs } from "./player.js";
 import { addToPlaylist } from "./playlists.js";
 import { showFriends } from "./people.js";
 import { showChats } from "./messages.js";
+import { notifyOffer } from "./notify.js";
 import { me } from "./sync.js";
 import * as store from "./store.js";
 
@@ -58,7 +59,7 @@ export function showChat(root, links, country) {
   const clear = button("Clear chat", () => { talk = []; forget(); redraw(); input.focus(); }, "quiet");
   const form = el("form", { className: "ask", on: { submit: (e) => { e.preventDefault(); const text = input.value; if (busy || !text.trim()) return; input.value = ""; ask(text); } } }, input, send);
   const helper = el("div", {}, el("div", { className: "row" }, clear), log, ideas, form, el("p", { className: "soft small" }, "The helper runs in your browser. Only song and artist names it looks up go to Apple's catalogue."));
-  const talks = el("div"), list = el("div"), friends = el("div", { className: "friends" }, talks, list), on = document.body.dataset.accounts;
+  const talks = el("div"), list = el("div"), friends = el("div", { className: "friends" }, notifyOffer(), talks, list), on = document.body.dataset.accounts;
   const fill = () => { const people = on && tab === "friends"; helper.hidden = people; friends.hidden = !people; if (people) { showChats(talks); showFriends(list, links.findPeople); } else redraw(); };
   if (on && me.messages) tab = "friends";
   const chip = (value, text) => el("label", {}, el("input", { type: "radio", name: "chattab", value, checked: tab === value, on: { change: () => { tab = value; fill(); } } }), el("span", {}, text));

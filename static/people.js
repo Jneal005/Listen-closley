@@ -50,7 +50,12 @@ export function profilePanel() {
   // One chooser for as long as the page is open. A phone can lose the picked photo if it's replaced while the photos are open.
   const chooser = el("input", { type: "file", id: "picture-file", accept: "image/jpeg,image/png,image/webp", "aria-label": "Your picture", on: { change: () => {
     const [file] = chooser.files;
-    if (file) act(async () => { try { return await people.picture(await shrink(file)); } catch (e) { toast(said(e)); throw e; } finally { chooser.value = ""; } }, () => toast("Your picture is saved."))();
+    let photo = null;
+    if (file) act(async () => { try { photo = await openPhoto(file); } catch (e) { toast(said(e)); throw e; } finally { chooser.value = ""; } }, () => fit(photo, async (data) => {
+      const got = await people.picture(data);
+      Object.assign(me, { profile: got.profile, unseen: got.unseen });
+      tell(); draw(); toast("Your picture is saved.");
+    }))();
   } } });
   const first = () => [el("h3", {}, "Your profile"), el("p", {}, "Pick a username to share songs and playlists with other people and look at theirs. Until you do, nobody can see you here."),
     el("form", { className: "mailform", on: { submit: act(() => people.save(form.name.trim(), form.private), () => { fresh(); toast(`You're @${me.profile.username} now.`); }) } },
@@ -80,7 +85,8 @@ export function profilePanel() {
   draw();
   return box;
 }
-// A small square picture. Drawing it again also leaves out the place and camera details a photo can hold.
+// ---- opening a photo, fitting it, and making it small ----
+// Drawing it again also leaves out the place and camera details a photo can hold.
 // Phones differ in how they open large or unusual photos, so there are several ways, the lightest first.
 const picture = (src) => new Promise((done, fail) => { const i = el("img", { alt: "" }); i.onload = () => done(i); i.onerror = () => fail(new Error()); i.src = src; });
 const WAYS = [
@@ -89,23 +95,79 @@ const WAYS = [
   async (file) => ({ image: await createImageBitmap(file) }),
   async (file) => ({ image: await picture(await new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = fail; r.readAsDataURL(file); })) }),
 ];
-async function shrink(file) {
+/** The whole photo on a canvas, at most 1,200 dots wide or high. */
+async function openPhoto(file) {
   if (file.size < 200) throw new Error("Your phone didn't hand over that photo. Try again, or take a screenshot of it and pick that."); // an iPhone sometimes gives an empty stand-in
-  const size = 192, canvas = el("canvas", { width: size, height: size }), pen = canvas.getContext("2d");
-  let drawn = false;
   for (const way of WAYS) {
     try {
-      const { image, end } = await way(file), w = image.naturalWidth || image.width, h = image.naturalHeight || image.height, side = Math.min(w, h);
-      pen.clearRect(0, 0, size, size);
+      const { image, end } = await way(file), w = image.naturalWidth || image.width, h = image.naturalHeight || image.height, less = Math.min(1, 1200 / Math.max(w, h));
+      const canvas = el("canvas", { width: Math.max(1, Math.round(w * less)), height: Math.max(1, Math.round(h * less)) }), pen = canvas.getContext("2d");
       pen.imageSmoothingQuality = "high";
-      pen.drawImage(image, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+      pen.drawImage(image, 0, 0, canvas.width, canvas.height);
       image.close?.(); end?.();
-      if (side > 0 && pen.getImageData(0, 0, size, size).data.some((v) => v)) { drawn = true; break; } // a phone short of memory draws nothing, without saying so
+      if (!w || !h || !pen.getImageData(0, 0, canvas.width, canvas.height).data.some((v) => v)) continue; // a phone short of memory draws nothing, without saying so
+      pen.globalCompositeOperation = "destination-over"; // white behind anything see-through
+      pen.fillStyle = "#fff"; pen.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas;
     } catch { /* the next way */ }
   }
-  if (!drawn) throw new Error(`That picture couldn't be opened here (${file.type || "unknown kind"}, ${(file.size / 1e6).toFixed(1)} MB). Take a screenshot of it and pick that instead.`);
-  pen.globalCompositeOperation = "destination-over"; // white behind anything see-through
-  pen.fillStyle = "#fff"; pen.fillRect(0, 0, size, size);
+  throw new Error(`That picture couldn't be opened here (${file.type || "unknown kind"}, ${(file.size / 1e6).toFixed(1)} MB). Take a screenshot of it and pick that instead.`);
+}
+/** Lets someone move and zoom the photo inside the circle, then hands over the small square around it. */
+function fit(photo, save) {
+  const MOST = 5, least = Math.min(photo.width, photo.height), stage = el("canvas", { width: 600, height: 600, className: "cropper", tabIndex: 0, role: "img", "aria-label": "Your photo. Move it with the arrow keys, zoom with plus and minus." }), pen = stage.getContext("2d");
+  let x = photo.width / 2, y = photo.height / 2, zoom = 1; // the middle of the circle, in the photo
+  const keep = (v, all) => Math.max(least / zoom / 2, Math.min(all - least / zoom / 2, v));
+  const paint = (to, size) => { const side = least / zoom; to.imageSmoothingQuality = "high"; to.drawImage(photo, x - side / 2, y - side / 2, side, side, 0, 0, size, size); };
+  const slide = el("input", { type: "range", min: 1, max: MOST, step: 0.01, value: 1, "aria-label": "Zoom", on: { input: () => zoomAt(Number(slide.value)) } });
+  function draw() {
+    x = keep(x, photo.width); y = keep(y, photo.height);
+    pen.clearRect(0, 0, 600, 600);
+    paint(pen, 600);
+    pen.beginPath(); pen.rect(0, 0, 600, 600); pen.arc(300, 300, 296, 0, 7); pen.fillStyle = "rgb(6 16 13 / .62)"; pen.fill("evenodd");
+    pen.beginPath(); pen.arc(300, 300, 296, 0, 7); pen.lineWidth = 5; pen.strokeStyle = "#fff"; pen.stroke();
+    slide.value = zoom;
+  }
+  /** Zooms, keeping what's at a spot (0 to 1, from the top left) where it is. */
+  function zoomAt(next, px = 0.5, py = 0.5) {
+    const was = least / zoom;
+    zoom = Math.max(1, Math.min(MOST, next));
+    const now = least / zoom;
+    x += (px - 0.5) * (was - now); y += (py - 0.5) * (was - now);
+    draw();
+  }
+  const move = (dx, dy) => { x -= dx * least / zoom; y -= dy * least / zoom; draw(); };
+  const fingers = new Map(), spot = (e) => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  const middle = () => { const [a, b = a] = [...fingers.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, apart: Math.hypot(a[0] - b[0], a[1] - b[1]) }; };
+  const up = (e) => fingers.delete(e.pointerId), on = (type, fn) => stage.addEventListener(type, fn);
+  on("pointerdown", (e) => { if (fingers.size > 1) return; fingers.set(e.pointerId, spot(e)); try { stage.setPointerCapture(e.pointerId); } catch { /* still works inside the photo */ } });
+  on("pointermove", (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    const before = middle();
+    fingers.set(e.pointerId, spot(e));
+    const now = middle();
+    move(now.x - before.x, now.y - before.y);
+    if (before.apart > 0.02 && now.apart > 0) zoomAt(zoom * now.apart / before.apart, now.x, now.y);
+  });
+  on("pointerup", up); on("pointercancel", up); on("lostpointercapture", up);
+  stage.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), ...spot(e)); }, { passive: false });
+  on("keydown", (e) => {
+    const go = { ArrowLeft: [0.05, 0], ArrowRight: [-0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
+    if (go) move(...go); else if (e.key === "+" || e.key === "=") zoomAt(zoom * 1.15); else if (e.key === "-") zoomAt(zoom / 1.15); else return;
+    e.preventDefault();
+  });
+  const note = el("p", { role: "alert" }), step = (name, text, by) => el("button", { type: "button", className: "round", "aria-label": text, on: { click: () => zoomAt(zoom * by) } }, name);
+  const done = button("Save picture", async () => {
+    done.disabled = true; done.textContent = "Saving…"; note.textContent = "";
+    try { await save(small(paint)); if (stage.isConnected) $("sheet").close(); } catch (e) { note.textContent = said(e); done.disabled = false; done.textContent = "Save picture"; }
+  });
+  draw();
+  sheet("Fit your picture", el("p", { className: "soft" }, matchMedia("(pointer: coarse)").matches ? "Drag to move it. Pinch or use the slider to zoom." : "Drag to move it. Scroll or use the slider to zoom."), stage,
+    el("div", { className: "zoomer" }, step("−", "Zoom out", 1 / 1.25), slide, step("+", "Zoom in", 1.25)), note, el("div", { className: "playbuttons" }, done, button("Cancel", () => $("sheet").close(), "quiet")));
+}
+function small(paint) {
+  const size = 192, canvas = el("canvas", { width: size, height: size });
+  paint(canvas.getContext("2d"), size);
   for (const quality of [0.85, 0.7, 0.5, 0.3]) {
     const data = canvas.toDataURL("image/jpeg", quality).split(",")[1];
     if (data.length < 39000) return data;
