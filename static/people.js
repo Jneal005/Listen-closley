@@ -100,7 +100,29 @@ addEventListener("accountchange", () => {
 });
 
 // ---- finding people ----
-const personRow = (p, side) => el("li", {}, avatar(p), side ? el("span", {}, `@${p.username}`) : el("a", { href: `#person-${p.username}` }, el("b", {}, `@${p.username}`), p.private && el("span", { className: "soft" }, "Private")), side);
+const tie = (p) => (p.follows && p.follows_you ? "Friends" : p.follows_you ? "Follows you" : "");
+/** Follows or unfollows; `p` is kept up to date. */
+function followButton(p, then) {
+  const b = el("button", { type: "button", on: { click: async () => {
+    b.disabled = true;
+    try {
+      Object.assign(p, await people.follow(p.username, !p.follows));
+      toast(!p.follows ? `You don't follow @${p.username} any more.` : p.follows_you ? `You and @${p.username} are friends now.` : `You follow @${p.username}. They're in Chat, under Friends.`);
+      then?.();
+    } catch (e) { toast(said(e)); }
+    b.disabled = false; draw();
+  } } });
+  const draw = () => { b.className = p.follows ? "outline" : "solid"; b.textContent = p.follows ? "Following" : p.follows_you ? "Follow back" : "Follow"; b.setAttribute("aria-label", p.follows ? `Stop following ${p.username}` : `${b.textContent} ${p.username}`); b.title = p.follows ? "Press to stop following" : ""; };
+  draw();
+  return b;
+}
+// A person with a link to their page and a Follow button.
+function followRow(p, then) {
+  const note = el("span", { className: "soft" }), draw = () => { note.textContent = [tie(p), p.private && "Private"].filter(Boolean).join(", "); note.hidden = !note.textContent; };
+  draw();
+  return el("li", {}, avatar(p), el("a", { href: `#person-${p.username}` }, el("b", {}, `@${p.username}`), note), followButton(p, () => { draw(); then?.(); }));
+}
+const personRow = (p, side) => el("li", {}, avatar(p), el("span", {}, `@${p.username}`), side);
 export async function findPeople(root, q) {
   const turn = (root.turn = root.asked = Symbol());
   if (closed()) return root.replaceChildren(closed());
@@ -111,8 +133,30 @@ export async function findPeople(root, q) {
     arrive();
     root.replaceChildren(...[!me.profile && el("div", { className: "panel" }, el("p", {}, "Others can't find you yet, because you haven't picked a username."), toSettings("Pick a username")),
       !q && found.length > 0 && el("h3", {}, "New here"),
-      found.length ? el("ul", { className: "peoplelist" }, found.map((p) => personRow(p))) : el("p", {}, q ? "Nobody has a username that starts with that." : "Nobody else has a public profile yet. Type a username to look for someone.")].filter(Boolean));
+      found.length ? el("ul", { className: "peoplelist" }, found.map((p) => followRow(p))) : el("p", {}, q ? "Nobody has a username that starts with that." : "Nobody else has a public profile yet. Type a username to look for someone.")].filter(Boolean));
   } catch (e) { if (root.turn === turn) root.replaceChildren(failed(e, () => findPeople(root, q))); }
+}
+
+// ---- friends: a tab in Chat ----
+export async function showFriends(root, findSomeone) {
+  const turn = (root.turn = Symbol()), out = closed("Sign in to have friends here");
+  if (out) return root.replaceChildren(out);
+  if (!me.profile) return root.replaceChildren(el("div", { className: "panel" }, el("p", {}, "Pick a username first. Then you can follow people, and they can follow you."), toSettings("Pick a username")));
+  root.replaceChildren(el("p", { className: "soft" }, "Loading…"));
+  let all;
+  try { ({ people: all } = await people.friends()); } catch (e) { if (root.turn === turn) root.replaceChildren(failed(e, () => showFriends(root, findSomeone))); return; }
+  if (root.turn !== turn) return;
+  arrive();
+  const part = (title, list, none) => (list.length || none) && el("section", { className: "part" }, el("h3", {}, list.length ? `${title} (${list.length})` : title), list.length ? el("ul", { className: "peoplelist" }, list.map((p) => followRow(p, draw))) : el("p", { className: "soft" }, none));
+  function draw() {
+    const held = root.contains(document.activeElement) && document.activeElement.closest("li")?.querySelector("b")?.textContent;
+    root.replaceChildren(...[button("Find people", findSomeone, "outline"),
+      part("Friends", all.filter((p) => p.follows && p.follows_you), "When you and someone else follow each other, they show up here."),
+      part("Following", all.filter((p) => p.follows && !p.follows_you), "You don't follow anyone else yet."),
+      part("Follow you", all.filter((p) => !p.follows && p.follows_you))].filter(Boolean));
+    if (held) [...root.querySelectorAll("li")].find((li) => li.querySelector("b").textContent === held)?.querySelector("button").focus({ preventScroll: true });
+  }
+  draw();
 }
 
 // ---- someone's page ----
@@ -131,9 +175,10 @@ export async function showPerson(root, id, { back, openSong, openPerson }) {
   const songs = [...(p.songs ?? [])], rows = el("div");
   const draw = (next) => rows.replaceChildren(el("ol", { className: "rows wide" }, songs.map((s) => songRow(s, openSong))),
     next != null ? el("button", { type: "button", className: "outline", on: { click: async (e) => { e.target.disabled = true; try { const more = await people.person(name, next); songs.push(...more.songs); draw(more.next); } catch (err) { e.target.disabled = false; toast(said(err)); } } } }, "Show more") : "");
+  const bond = el("p", { className: "soft" }, tie(p));
   const page = [backButton(back), el("div", { className: "artisthead personhead" }, avatar(p, "huge"), el("div", {}, el("h2", { tabIndex: -1 }, `@${p.username}`),
-    el("p", { className: "soft" }, p.songs ? `${count(p.total)} and ${p.playlists.length} ${p.playlists.length === 1 ? "playlist" : "playlists"}` : "Private profile"))),
-    el("div", { className: "playbuttons personbuttons" }, button("Copy link to this profile", () => copy(`${location.origin}/#person-${p.username}`), "outline"),
+    el("p", { className: "soft" }, p.songs ? `${count(p.total)} and ${p.playlists.length} ${p.playlists.length === 1 ? "playlist" : "playlists"}` : "Private profile"), bond)),
+    el("div", { className: "playbuttons personbuttons" }, !p.you && followButton(p, () => { bond.textContent = tie(p); }), button("Copy link to this profile", () => copy(`${location.origin}/#person-${p.username}`), "outline"),
       p.you ? el("a", { href: "#settings", className: "outline" }, "Change my profile") : button("Block or report", () => keepAway(p, back), "quiet")),
     p.you && el("p", { className: "soft" }, p.private ? "Your profile is private, so others see only your username and picture." : "This is what others see.")];
   if (!p.songs) page.push(el("p", { className: "panel" }, `@${p.username} keeps their library and playlists private.`));
@@ -242,8 +287,13 @@ export function peoplePicker(verb, send, done) {
   const look = async () => {
     const q = input.value.trim(), mine = ++turn;
     note.hidden = true;
-    const known = q ? [] : store.metPeople().map((username) => ({ username }));
-    if (known.length) return show(known);
+    if (!q) { // without words: who they shared with before, then the people they follow
+      const known = new Map(store.metPeople().map((username) => [username, { username }]));
+      if (known.size) show([...known.values()]);
+      try { for (const p of (await people.friends()).people) if (p.follows) known.set(p.username, p); } catch { /* a name can still be typed */ }
+      if (mine !== turn) return;
+      if (known.size) return show([...known.values()].slice(0, 30));
+    }
     try { const { people: found } = await people.find(q); if (mine === turn) show(found, q ? "Nobody has a username that starts with that." : "Type the username of the person."); } catch (e) { if (mine === turn) show([], said(e)); }
   };
   const input = el("input", { type: "search", id: "share-to", placeholder: "Username", "aria-label": "Username of the person", maxLength: 21, autocomplete: "off", autocapitalize: "none", spellcheck: false, on: { input: () => { clearTimeout(timer); timer = setTimeout(look, 250); }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); look(); } } } });

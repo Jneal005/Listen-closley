@@ -17,10 +17,10 @@ self.YT = { Player: class {
   constructor(frame, { events }) { this.events = events; self.fake = this; this.id = new URL(frame.src).pathname.split("/").pop(); this.state = -1; this.base = 0; this.length = self.long ?? 120;
     setTimeout(() => { events.onReady(); this.go(0); }, 300);
     setInterval(() => { if (this.state === 1 && this.getCurrentTime() >= this.length) { this.base = this.length; this.set(0); } }, 50); }
-  go(t) { this.set(3); setTimeout(() => { this.base = t; this.from = performance.now(); this.set(1); }, 500); }
+  go(t) { this.set(3); clearTimeout(this.soon); this.soon = setTimeout(() => { this.base = t; this.from = performance.now(); this.set(1); }, 500); }
   set(s) { if (s !== 1 && this.state === 1) this.base = this.getCurrentTime(); this.state = s; if (s === 1) this.from = performance.now(); this.events.onStateChange({ data: s }); }
   loadVideoById(id) { this.id = id; this.go(0); }
-  pauseVideo() { if (this.state === 1 || this.state === 3) this.set(2); } playVideo() { if (this.state !== 1) this.set(1); } getPlayerState() { return this.state; }
+  pauseVideo() { clearTimeout(this.soon); if (this.state === 1 || this.state === 3) this.set(2); } playVideo() { if (this.state !== 1) this.set(1); } getPlayerState() { return this.state; }
   getCurrentTime() { return this.state === 1 ? this.base + (performance.now() - this.from) / 1000 : this.base; } getDuration() { return this.length; } getVideoData() { return { video_id: this.id }; }
   seekTo(s) { self.jumps = (self.jumps ?? 0) + 1; if (this.state === 1) this.go(s); else this.base = s; }
 } };

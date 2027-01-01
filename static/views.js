@@ -171,6 +171,8 @@ export async function showCharts(root, open) {
 const last = { q: "", kind: "songs" };
 const WORDS = "Song, artist, album or YouTube link";
 const hint = () => el("p", { className: "soft" }, "Look up any song, artist or album by name, or paste a YouTube link to play that song or add it to your library.");
+/** Opens Search ready to look for a username. */
+export const aimAtPeople = () => { last.q = ""; last.kind = "people"; };
 export function showSearch(root, links, q) {
   if (q != null) last.q = q;
   const body = el("div", { "aria-live": "polite" });

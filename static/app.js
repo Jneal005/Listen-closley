@@ -5,7 +5,7 @@ import { $, el, arrive, button, icon, shelf, songRow, tapPlays, toast } from "./
 import * as store from "./store.js";
 import { loadConfig, albumPage, identify, passcode, topSongs } from "./api.js";
 import { showSong, stopPreview, key } from "./song.js";
-import { showLibrary, showCharts, showSearch, showSettings, chartCountry } from "./views.js";
+import { showLibrary, showCharts, showSearch, aimAtPeople, showSettings, chartCountry } from "./views.js";
 import { showMix } from "./mixes.js";
 import { showChat } from "./chat.js";
 import { showBring } from "./bring.js";
@@ -50,6 +50,7 @@ const links = {
   openPlaylist: (id) => visit(`#playlist-${id}`, {}),
   openPerson: (id) => visit(`#person-${id}`, {}),
   openShared: (id) => visit(`#shared-${id}`, {}),
+  findPeople: () => { aimAtPeople(); visit("#search", {}); },
   openImport: () => visit("#import", {}),
   openMix: (mix) => (mix.songs ? visit("#mix", { mix }) : visit(`#mix-${mix.key}`, {})), // ones made for you travel with the page
   back: () => history.back(),
@@ -360,6 +361,7 @@ addEventListener("accountchange", () => {
   whose = now;
   if (view === "person" || view === "shared" || view === "together") go();
   openTogether();
+  if (view === "chat" && !document.querySelector("#chat-words")?.value) showChat($("view-chat"), links, chartCountry());
   if (view === "search" && document.querySelector("[name=kind]:checked")?.value === "people") showSearch($("view-search"), links);
   if (view === "library" && !document.querySelector("#view-library input:focus")) showLibrary($("view-library"), links);
 });

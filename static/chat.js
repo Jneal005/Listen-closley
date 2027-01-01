@@ -3,13 +3,15 @@ import { el, button, icon, songRow, toast } from "./ui.js";
 import { answer, EXAMPLES, forget } from "./brain.js";
 import { playSongs } from "./player.js";
 import { addToPlaylist } from "./playlists.js";
+import { showFriends } from "./people.js";
 import * as store from "./store.js";
 
 const FEW = 5;
 let talk = []; // { mine, say, songs, name, all }
-let busy = false, redraw = () => {};
+let tab = "helper", busy = false, redraw = () => {};
 
-export function showChat(root, { openSong, openPlaylist }, country) {
+export function showChat(root, links, country) {
+  const { openSong, openPlaylist } = links;
   const log = el("div", { className: "talk", role: "log", "aria-live": "polite", "aria-label": "Conversation" });
   const input = el("input", { type: "text", id: "chat-words", placeholder: "Ask for music, or about your library", "aria-label": "Your message", maxLength: 300, autocomplete: "off", enterKeyHint: "send" });
   const send = el("button", { className: "solid", "aria-label": "Send" }, icon("up"));
@@ -53,7 +55,10 @@ export function showChat(root, { openSong, openPlaylist }, country) {
   const ideas = el("div", { className: "ideas" }, EXAMPLES.map((text) => button(text, () => ask(text), "outline")));
   const clear = button("Clear chat", () => { talk = []; forget(); redraw(); input.focus(); }, "quiet");
   const form = el("form", { className: "ask", on: { submit: (e) => { e.preventDefault(); const text = input.value; if (busy || !text.trim()) return; input.value = ""; ask(text); } } }, input, send);
-  root.replaceChildren(el("div", { className: "row" }, el("h2", { className: "title" }, "Chat"), clear), log, ideas, form,
-    el("p", { className: "soft small" }, "The helper runs in your browser. Only song and artist names it looks up go to Apple's catalogue."));
-  redraw();
+  const helper = el("div", {}, el("div", { className: "row" }, clear), log, ideas, form, el("p", { className: "soft small" }, "The helper runs in your browser. Only song and artist names it looks up go to Apple's catalogue."));
+  const friends = el("div", { className: "friends" }), on = document.body.dataset.accounts;
+  const fill = () => { const people = on && tab === "friends"; helper.hidden = people; friends.hidden = !people; if (people) showFriends(friends, links.findPeople); else redraw(); };
+  const chip = (value, text) => el("label", {}, el("input", { type: "radio", name: "chattab", value, checked: tab === value, on: { change: () => { tab = value; fill(); } } }), el("span", {}, text));
+  root.replaceChildren(el("h2", { className: "title" }, "Chat"), on ? el("div", { className: "switch tabs", role: "radiogroup", "aria-label": "Show in chat" }, chip("helper", "Music helper"), chip("friends", "Friends")) : "", helper, friends);
+  fill();
 }

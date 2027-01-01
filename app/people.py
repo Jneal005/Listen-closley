@@ -24,11 +24,14 @@ create table if not exists shares (id bigint generated always as identity primar
 create index if not exists shares_to on shares(to_user);
 create table if not exists blocks (user_id bigint not null references users(id) on delete cascade, blocked bigint not null references users(id) on delete cascade, primary key (user_id, blocked));
 create index if not exists blocks_other on blocks(blocked);
+create table if not exists follows (user_id bigint not null references users(id) on delete cascade, followed bigint not null references users(id) on delete cascade, created timestamptz not null default now(), primary key (user_id, followed));
+create index if not exists follows_other on follows(followed);
 """
 NAME = r"[A-Za-z0-9_]{3,20}"
 RESERVED = {"listen", "admin", "administrator", "owner", "support", "help", "official", "settings", "moderator", "staff", "security", "system", "team", "everyone", "nobody", "apple", "google", "youtube", "spotify"}
 PICTURE = 30_000
 PAGE, LISTS, SONGS, FOUND = 200, 300, 1000, 20
+FOLLOWS = 500
 A_DAY, FROM_ONE, INBOX = 100, 50, 500  # shares one person can send a day, have waiting with someone, and have in all
 
 
@@ -43,6 +46,10 @@ class Picture(BaseModel):
 
 class Blocked(BaseModel):
     blocked: bool
+
+
+class Follow(BaseModel):
+    follow: bool
 
 
 class Report(BaseModel):
@@ -106,6 +113,8 @@ shown = lambda picture: "data:image/jpeg;base64," + base64.b64encode(picture).de
 CLEAR = "not exists (select 1 from blocks b where (b.user_id = p.user_id and b.blocked = %(me)s) or (b.user_id = %(me)s and b.blocked = p.user_id))"
 # The fields of a playlist's list, without its songs. Values are always JSON, but a browser could have sent any shape.
 COVERS = "(select json_agg(x) from (select x from json_array_elements(case json_typeof(value::json->'songs') when 'array' then value::json->'songs' else '[]' end) x limit 12) t)"
+# Whether the person asking follows the other one, and the other way round.
+TIES = "exists (select 1 from follows f where f.user_id = %(me)s and f.followed = p.user_id), exists (select 1 from follows f where f.user_id = p.user_id and f.followed = %(me)s)"
 LENGTH = "case json_typeof(value::json->'songs') when 'array' then json_array_length(value::json->'songs') else 0 end"
 
 
@@ -125,10 +134,10 @@ def add(api, signed_in, read, fail):
     unread = lambda: fail(422, "bad_request", "That couldn't be read.")
 
     async def find(db, me, username: str):
-        """Someone by username: id, username, private, picture. Not if either has blocked the other."""
+        """Someone by username: id, username, private, picture, whether I follow them, whether they follow me. Not if either has blocked the other."""
         if not re.fullmatch(NAME, username):
             return None
-        return await (await db.execute("select p.user_id, p.username, p.private, p.picture from profiles p where lower(p.username) = %(who)s and " + CLEAR,
+        return await (await db.execute(f"select p.user_id, p.username, p.private, p.picture, {TIES} from profiles p where lower(p.username) = %(who)s and " + CLEAR,
                                        {"who": username.lower(), "me": me[0]})).fetchone()
 
     @api.post("/profile")
@@ -175,6 +184,7 @@ def add(api, signed_in, read, fail):
         async def work(db, me):
             await db.execute("delete from profiles where user_id = %s", (me[0],))
             await db.execute("delete from shares where from_user = %s", (me[0],))
+            await db.execute("delete from follows where user_id = %s or followed = %s", (me[0], me[0]))
             return await mine(db, me[0])
         return await signed_in(request, work)
 
@@ -186,10 +196,10 @@ def add(api, signed_in, read, fail):
             if start and not re.fullmatch(r"[a-z0-9_]{1,20}", start):
                 return {"people": []}
             like = start.replace("_", r"\_") + "%"
-            rows = await (await db.execute("select p.username, p.private, p.picture from profiles p where p.user_id <> %(me)s and " + CLEAR +
+            rows = await (await db.execute(f"select p.username, p.private, p.picture, {TIES} from profiles p where p.user_id <> %(me)s and " + CLEAR +
                                            (" and lower(p.username) like %(like)s order by lower(p.username)" if start else " and not p.private order by p.created desc") + " limit %(most)s",
                                            {"me": me[0], "like": like, "most": FOUND})).fetchall()
-            return {"people": [{"username": u, "private": private, "picture": shown(picture)} for u, private, picture in rows]}
+            return {"people": [face(*r) for r in rows]}
         return await signed_in(request, work)
 
     @api.get("/people/{username}")
@@ -198,7 +208,7 @@ def add(api, signed_in, read, fail):
             who = await find(db, me, username)
             if not who:
                 return nobody()
-            out = {"username": who[1], "private": who[2], "picture": shown(who[3]), "you": who[0] == me[0]}
+            out = {"username": who[1], "private": who[2], "picture": shown(who[3]), "you": who[0] == me[0], "follows": who[4], "follows_you": who[5]}
             if who[2] and not out["you"]:
                 return out
             total = (await (await db.execute("select count(*) from items where user_id = %s and kind = 'song' and value is not null", (who[0],))).fetchone())[0]
@@ -226,6 +236,43 @@ def add(api, signed_in, read, fail):
 
     def playlist(p: dict) -> dict:
         return {"name": words(p.get("name"), 200) or "Playlist", "note": words(p.get("note"), 400), "songs": clean(p.get("songs"))}
+
+    def face(username, private, picture, follows, follows_you) -> dict:
+        return {"username": username, "private": private, "picture": shown(picture), "follows": follows, "follows_you": follows_you}
+
+    # ---- following. Two people who follow each other are friends. It opens nothing that a private profile hides. ----
+    @api.post("/people/{username}/follow")
+    async def follow(request: Request, username: str):
+        given = await read(request, Follow)
+
+        async def work(db, me):
+            if not given:
+                return unread()
+            if given.follow and not await (await db.execute("select 1 from profiles where user_id = %s", (me[0],))).fetchone():
+                return fail(409, "no_username", "Pick a username in Settings first, so they know who follows them.")
+            who = await find(db, me, username)
+            if not who:
+                return nobody()
+            if who[0] == me[0]:
+                return fail(422, "yourself", "That's you. Pick someone else.")
+            if given.follow:
+                if (await (await db.execute("select count(*) from follows where user_id = %s", (me[0],))).fetchone())[0] >= FOLLOWS:
+                    return fail(429, "full", f"You can follow up to {FOLLOWS} people.")
+                await db.execute("insert into follows (user_id, followed) values (%s, %s) on conflict do nothing", (me[0], who[0]))
+            else:
+                await db.execute("delete from follows where user_id = %s and followed = %s", (me[0], who[0]))
+            return {"follows": given.follow, "follows_you": who[5]}
+        return await signed_in(request, work, lock=True)
+
+    @api.get("/friends")
+    async def friends(request: Request):
+        """Everyone I follow, and the newest of those who follow me. Nobody else can ask for this list."""
+        async def work(db, me):
+            rows = await (await db.execute(f"select * from (select p.username, p.private, p.picture, {TIES}, (select max(created) from follows f where f.user_id = p.user_id and f.followed = %(me)s) at from profiles p where p.user_id in"
+                                           " (select followed from follows where user_id = %(me)s union select user_id from follows where followed = %(me)s) and " + CLEAR + ") t(username, private, picture, follows, follows_you, at)"
+                                           " order by follows desc, case when not follows then at end desc, lower(username) limit %(most)s", {"me": me[0], "most": FOLLOWS + 100})).fetchall()
+            return {"people": [face(*r[:5]) for r in rows]}
+        return await signed_in(request, work)
 
     # ---- sharing ----
     @api.post("/shares")
@@ -314,6 +361,7 @@ def add(api, signed_in, read, fail):
                 return nobody()
             if given.blocked:
                 await db.execute("insert into blocks (user_id, blocked) values (%s, %s) on conflict do nothing", (me[0], row[0]))
+                await db.execute("delete from follows where (user_id = %s and followed = %s) or (user_id = %s and followed = %s)", (me[0], row[0], row[0], me[0]))
             else:
                 await db.execute("delete from blocks where user_id = %s and blocked = %s", (me[0], row[0]))
             return {"ok": True}
